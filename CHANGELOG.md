@@ -2,6 +2,18 @@
 
 ---
 
+## 3.0.0
+
+### Breaking Changes
+
+* Updated dependencies: the default Serilog dependency is now v4.0.0.
+
+### Notes
+
+* Removed the .NET Core 3.1 testing target; it may work but no guarantees.
+
+---
+
 ## 2.0.1
 
 ### Bug Fixes

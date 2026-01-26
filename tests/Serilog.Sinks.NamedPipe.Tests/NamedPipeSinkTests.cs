@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Threading.Channels;
 
 using Hypothesist;
@@ -8,8 +7,6 @@ using Serilog.Events;
 using Serilog.Formatting.Compact.Reader;
 using Serilog.Parsing;
 using Serilog.Sinks.NamedPipe.Reader.Extensions;
-
-using Xunit.Abstractions;
 
 
 namespace Serilog.Sinks.NamedPipe.Tests;
@@ -46,12 +43,12 @@ public class NamedPipeSinkTests
             //the server to hang forever on Unix systems. Microsoft fixed it in .NET 6.0, however we still need to support
             //and test older versions of .NET.
             await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await client.ConnectAsync();
+            await client.ConnectAsync(TestCancellationToken);
             #endif
         }
 
         //Wait until the message pump has stopped
-        await stoppedSemaphore.WaitAsync(DefaultTimeout);
+        await stoppedSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
 
         //The reader and worker tasks should now be completed
         Assert.True(worker.IsCompleted, "Worker task should be completed");
@@ -69,13 +66,13 @@ public class NamedPipeSinkTests
 
         //Setup the receiver
         await using var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.In, PipeOptions.Asynchronous);
-        await receiver.ConnectAsync();
+        await receiver.ConnectAsync(TestCancellationToken);
         using var reader = new StreamReader(receiver);
         Assert.True(receiver.IsConnected);
 
         sink.Emit(CreateEvent("Hello unit test"));
 
-        Assert.Equal("Hello unit test", await RenderNextLogEventAsync(reader));
+        Assert.Equal("Hello unit test", await RenderNextLogEventAsync(reader, TestCancellationToken));
     }
 
 
@@ -89,13 +86,13 @@ public class NamedPipeSinkTests
 
         //Setup the receiver
         await using var receiver = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        await receiver.WaitForConnectionAsync();
+        await receiver.WaitForConnectionAsync(TestCancellationToken);
         using var reader = new StreamReader(receiver);
         Assert.True(receiver.IsConnected);
 
         sink.Emit(CreateEvent("Hello unit test"));
 
-        Assert.Equal("Hello unit test", await RenderNextLogEventAsync(reader));
+        Assert.Equal("Hello unit test", await RenderNextLogEventAsync(reader, TestCancellationToken));
     }
 
 
@@ -112,12 +109,12 @@ public class NamedPipeSinkTests
 
         //Create an initial connection to read from the pipe, then break the pipe by allowing the connection to be disposed
         await using (var receiver = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)) {
-            await receiver.WaitForConnectionAsync();
+            await receiver.WaitForConnectionAsync(TestCancellationToken);
             using var reader = new StreamReader(receiver);
 
             sink.Emit(CreateEvent("Message while connected"));
 
-            Assert.Equal("Message while connected", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Message while connected", await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
 
 
@@ -125,20 +122,20 @@ public class NamedPipeSinkTests
         sink.Emit(CreateEvent("Detect broken pipe"));
 
         //Wait for the broken pipe to be detected before proceeding with trying to re-establish the connection
-        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout);
+        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
 
 
         //Create a second connection to read from the pipe
         await using (var receiver = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)) {
-            await receiver.WaitForConnectionAsync();
+            await receiver.WaitForConnectionAsync(TestCancellationToken);
             using var reader = new StreamReader(receiver);
 
             //Logs (such as the following) which were queued while the pipe was not connected, are finally delivered here upon reconnection
-            Assert.Equal("Detect broken pipe", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Detect broken pipe", await RenderNextLogEventAsync(reader, TestCancellationToken));
 
             sink.Emit(CreateEvent("Another message while connected"));
 
-            Assert.Equal("Another message while connected", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Another message while connected", await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
     }
 
@@ -156,12 +153,12 @@ public class NamedPipeSinkTests
 
         //Create an initial connection to read from the pipe, then break the pipe by allowing the connection to be disposed
         await using (var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous)) {
-            await receiver.ConnectAsync();
+            await receiver.ConnectAsync(TestCancellationToken);
             using var reader = new StreamReader(receiver);
 
             sink.Emit(CreateEvent("Message while connected"));
 
-            Assert.Equal("Message while connected", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Message while connected", await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
 
 
@@ -169,20 +166,20 @@ public class NamedPipeSinkTests
         sink.Emit(CreateEvent("Detect broken pipe"));
 
         //Wait for the broken pipe to be detected before proceeding with trying to re-establish the connection
-        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout);
+        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
 
 
         //Create a second connection to read from the pipe
         await using (var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous)) {
-            await receiver.ConnectAsync();
+            await receiver.ConnectAsync(TestCancellationToken);
             using var reader = new StreamReader(receiver);
 
             //Logs (such as the following) which were queued while the pipe was not connected, are finally delivered here upon reconnection
-            Assert.Equal("Detect broken pipe", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Detect broken pipe", await RenderNextLogEventAsync(reader, TestCancellationToken));
 
             sink.Emit(CreateEvent("Another message while connected"));
 
-            Assert.Equal("Another message while connected", await RenderNextLogEventAsync(reader));
+            Assert.Equal("Another message while connected", await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
     }
 
@@ -211,14 +208,14 @@ public class NamedPipeSinkTests
 
         //Allow all of those 10 queued log events to be delivered
         await using var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await receiver.ConnectAsync();
+        await receiver.ConnectAsync(TestCancellationToken);
         using var reader = new StreamReader(receiver);
         for (var i = 0; i < 10; i++) {
-            Assert.Equal(i.ToString(), await RenderNextLogEventAsync(reader));
+            Assert.Equal(i.ToString(), await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
 
         //Validate the hypothesis that there are no more log events queued up
-        await hypothesis.Any().Match(queueSize => queueSize == 0).Validate();
+        await hypothesis.Any().Match(queueSize => queueSize == 0).Validate(TestCancellationToken);
     }
 
 
@@ -245,44 +242,43 @@ public class NamedPipeSinkTests
 
         //Allow all of those 10 queued log events to be delivered
         await using var receiver = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        await receiver.WaitForConnectionAsync();
+        await receiver.WaitForConnectionAsync(TestCancellationToken);
         using var reader = new StreamReader(receiver);
         for (var i = 0; i < 10; i++) {
-            Assert.Equal(i.ToString(), await RenderNextLogEventAsync(reader));
+            Assert.Equal(i.ToString(), await RenderNextLogEventAsync(reader, TestCancellationToken));
         }
 
         //Validate the hypothesis that there are no more log events queued up
-        await hypothesis.Any().Match(queueSize => queueSize == 0).Validate();
+        await hypothesis.Any().Match(queueSize => queueSize == 0).Validate(TestCancellationToken);
     }
 
 
 #pragma warning disable CA1416
-    [SkippableFact]
+    [Fact]
+    [SupportedOS(SupportedOS.Windows)]
     public async Task NamedPipeServerWithCustomFactory_WhenEmittingMessages_ShouldWriteToNamedPipeCorrectly()
     {
-        Skip.IfNot(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
-
         const string expectedMessageText = "Sink should write this log as a named-pipe Message rather than a stream of bytes";
         var pipeName = GeneratePipeName();
 
         //Custom factory which creates a named-pipe server stream and waits for a client to connect
         var pipeFactory = NamedPipeFactories.CreateFactory(
-            //A named-pipe needs to be bi-directional (PipeDirection.InOut) to use Message transmision-mode 
+            //A named-pipe needs to be bi-directional (PipeDirection.InOut) to use Message transmision-mode
             () => new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous),
-            (server, cancellationToken) => server.WaitForConnectionAsync(cancellationToken)
+            (server, cancellationToken) => server.WaitForConnectionAsync(TestCancellationToken)
         );
         await using var sink = new NamedPipeSink(pipeFactory, null, null, 100);
 
         //Create a client to connect to the sink's named-pipe server
         await using var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await receiver.ConnectAsync();
+        await receiver.ConnectAsync(TestCancellationToken);
         //ReadMode must be manually set to PipeTransmissionMode.Message after connecting to allow reading Messages on the client side of the pipe
         receiver.ReadMode = PipeTransmissionMode.Message;
 
         sink.Emit(CreateEvent(expectedMessageText));
 
         //ReadMessageStringAsync is an extension method defined in the PipeStreamExtensions class of this project and will read an entire message (string)
-        var message = await receiver.ReadMessageStringAsync();
+        var message = await receiver.ReadMessageStringAsync(cancellationToken: TestCancellationToken);
         var logEvent = DeserializeClef(message).Single();
         var renderedMessageText = logEvent.RenderMessage();
 
@@ -292,30 +288,29 @@ public class NamedPipeSinkTests
 
 
 #pragma warning disable CA1416
-    [SkippableFact]
+    [Fact]
+    [SupportedOS(SupportedOS.Windows)]
     public async Task NamedPipeClientWithCustomFactory_WhenEmittingMessages_ShouldWriteToNamedPipeCorrectly()
     {
-        Skip.IfNot(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
-
         const string expectedMessageText = "Sink should write this log as a named-pipe Message rather than a stream of bytes";
         var pipeName = GeneratePipeName();
 
         //Custom factory which creates a named-pipe server stream and waits for a client to connect
         var pipeFactory = NamedPipeFactories.CreateFactory(
-            //A named-pipe needs to be bi-directional (PipeDirection.InOut) to use Message transmision-mode 
+            //A named-pipe needs to be bi-directional (PipeDirection.InOut) to use Message transmision-mode
             () => new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous),
-            (client, cancellationToken) => client.ConnectAsync(cancellationToken)
+            (client, cancellationToken) => client.ConnectAsync(TestCancellationToken)
         );
         await using var sink = new NamedPipeSink(pipeFactory, null, null, 100);
 
         //Create a server for the sink's named-pipe client to connect to
         await using var receiver = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
-        await receiver.WaitForConnectionAsync();
+        await receiver.WaitForConnectionAsync(TestCancellationToken);
 
         sink.Emit(CreateEvent(expectedMessageText));
 
         //ReadMessageStringAsync is an extension method defined in the PipeStreamExtensions class of this project and will read an entire message (string)
-        var message = await receiver.ReadMessageStringAsync();
+        var message = await receiver.ReadMessageStringAsync(cancellationToken: TestCancellationToken);
         var logEvent = DeserializeClef(message).Single();
         var renderedMessageText = logEvent.RenderMessage();
 
@@ -324,8 +319,14 @@ public class NamedPipeSinkTests
 #pragma warning restore CA1416
 
 
-    private static async Task<string> RenderNextLogEventAsync(TextReader reader)
-        => DeserializeClef(await reader.ReadLineAsync()).Single().RenderMessage();
+    private static async Task<string> RenderNextLogEventAsync(TextReader reader, CancellationToken cancellationToken = default)
+    {
+        #if NET6_0_OR_GREATER
+        return DeserializeClef(await reader.ReadLineAsync(cancellationToken)).Single().RenderMessage();
+        #else
+        return DeserializeClef(await reader.ReadLineAsync()).Single().RenderMessage();
+        #endif
+    }
 
 
     private static IEnumerable<LogEvent> DeserializeClef(string? json)
@@ -351,6 +352,9 @@ public class NamedPipeSinkTests
     private static string GeneratePipeName()
         => @$"Serilog.Sinks.NamedPipe.Tests\{Guid.NewGuid()}";
 
+
+    private static CancellationToken TestCancellationToken => TestContext.Current.CancellationToken;
+    
 
     private ITestOutputHelper Output { get; set; }
 
