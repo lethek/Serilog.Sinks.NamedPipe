@@ -140,18 +140,20 @@ public class NamedPipeSinkTests
 
         using var start = new Barrier(threads);
         var emitters = Enumerable.Range(0, threads).Select(thread => new Thread(() => {
-            start.SignalAndWait();
+            if (!start.SignalAndWait(GuardMilliseconds)) {
+                return;
+            }
             for (var i = 0; i < eventsPerThread; i++) {
                 sink.Emit(CreateEvent(expected[thread * eventsPerThread + i]));
             }
-        })).ToList();
+        }) { IsBackground = true }).ToList();
         emitters.ForEach(x => x.Start());
 
         var received = new List<string>();
         while (received.Count < expected.Count) {
             received.Add(await pipes.ReadEventAsync());
         }
-        emitters.ForEach(x => x.Join());
+        Assert.All(emitters, x => Assert.True(x.Join(GuardMilliseconds)));
 
         Assert.Equal(expected.Order(), received.Order());
     }
@@ -356,7 +358,8 @@ public class NamedPipeSinkTests
         PipeStreamFactory factory = _ => ++calls == 1
             ? throw new OperationCanceledException("Connect timed out")
             : new ValueTask<PipeStream>(pipes.SinkEnd);
-        await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock);
+        //No drain time limit, so that a failed assertion does not leave disposal waiting for this clock
+        await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
 
         sink.Emit(CreateEvent("after timeout"));
         (await clock.NextWaitAsync()).Complete();
@@ -428,7 +431,8 @@ public class NamedPipeSinkTests
             calls++;
             return new ValueTask<PipeStream>(pipes.SinkEnd);
         };
-        await using var sink = new NamedPipeSink(factory, null, new FailingFormatter(), 100, timeProvider: clock);
+        //No drain time limit, so that a failed assertion does not leave disposal waiting for this clock
+        await using var sink = new NamedPipeSink(factory, null, new FailingFormatter(), 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         var failures = new List<(string Message, Exception Exception)>();
         sink.OnWriteFailure += (_, logEvent, ex) => failures.Add((logEvent.MessageTemplate.Text, ex));
 
@@ -461,6 +465,7 @@ public class NamedPipeSinkTests
         };
         //This encoding throws on a lone surrogate instead of replacing it
         var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        //No drain time limit, so that a failed assertion does not leave disposal waiting for this clock
         await using var sink = new NamedPipeSink(factory, encoding, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         var failures = new List<(string Message, Exception Exception)>();
         sink.OnWriteFailure += (_, logEvent, ex) => failures.Add((logEvent.MessageTemplate.Text, ex));

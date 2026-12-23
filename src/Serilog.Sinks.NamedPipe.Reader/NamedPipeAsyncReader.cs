@@ -17,7 +17,7 @@ public class NamedPipeAsyncReader
     /// Enumerates all log events asynchronously from a named pipe. When deserializing, this method assumes that each log event was formatted using the
     /// CompactJsonFormatter (which is the default formatter used by NamedPipeSink).
     /// </summary>
-    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection."></param>
+    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection.</param>
     /// <param name="encoding">Character encoding to use when reading from a named pipe. The default is UTF-8 without BOM.</param>
     /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous enumerable that yields Serilog <see cref="LogEvent"/> instances.</returns>
@@ -28,7 +28,7 @@ public class NamedPipeAsyncReader
     /// <summary>
     /// Enumerates all log events asynchronously from a named pipe, skipping lines/messages which are too long or are not log events.
     /// </summary>
-    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection."></param>
+    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection.</param>
     /// <param name="encoding">Character encoding to use when reading from a named pipe, or <see langword="null"/> for UTF-8 without BOM.</param>
     /// <param name="options">The line length limit, and the callback for skipped lines.</param>
     /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
@@ -40,7 +40,7 @@ public class NamedPipeAsyncReader
     /// <summary>
     /// <para>Enumerates all lines/messages asynchronously from a named pipe.</para>
     /// </summary>
-    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection."></param>
+    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection.</param>
     /// <param name="encoding">Character encoding to use when reading from a named pipe. The default is UTF-8 without BOM.</param>
     /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous enumerable that yields lines/messages read from the named pipe.</returns>
@@ -51,7 +51,7 @@ public class NamedPipeAsyncReader
     /// <summary>
     /// Enumerates all lines/messages asynchronously from a named pipe, skipping those which are too long.
     /// </summary>
-    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection."></param>
+    /// <param name="factory">A factory method for creating a <see cref="PipeStream"/> and opening its connection.</param>
     /// <param name="encoding">Character encoding to use when reading from a named pipe, or <see langword="null"/> for UTF-8 without BOM.</param>
     /// <param name="options">The line length limit, and the callback for skipped lines.</param>
     /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
