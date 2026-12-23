@@ -778,6 +778,69 @@ public class NamedPipeSinkTests
     }
 
 
+    [Theory(Timeout = GuardMilliseconds)]
+    [InlineData("factory")]
+    [InlineData("session runner")]
+    public async Task Dispose_WhenEndingTheSinksWaitLeadsToABlockingCall_ShouldCompleteWhenTheTimeLimitPasses(string blocking)
+    {
+        var clock = new ControlledTimeProvider();
+        var release = new ManualResetEventSlim();
+        var calls = 0;
+
+        //The first attempt fails, so that the sink waits. The next one blocks its thread
+        void FailThenBlock()
+        {
+            if (Interlocked.Increment(ref calls) > 1) {
+                release.Wait(2 * GuardMilliseconds);
+            }
+            throw new IOException("No pipe");
+        }
+
+        PipeSessionRunner? runner = blocking == "session runner"
+            ? (_, _) => { FailThenBlock(); return default; }
+            : null;
+        var sink = new NamedPipeSink(_ => { FailThenBlock(); return default; }, null, null, 100, runner, clock);
+        try {
+            await clock.NextWaitAsync();
+            sink.Emit(CreateEvent("undeliverable"));
+
+            var disposing = Task.Run(sink.Dispose, TestCancellationToken);
+            (await clock.NextWaitAsync()).Complete();
+
+            await disposing.WaitAsync(TestCancellationToken);
+        } finally {
+            release.Set();
+        }
+    }
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task Dispose_WhenACancellationCallbackBlocks_ShouldCompleteWhenTheTimeLimitPasses()
+    {
+        var clock = new ControlledTimeProvider();
+        var release = new ManualResetEventSlim();
+        var connecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PipeStreamFactory factory = async cancellationToken => {
+            cancellationToken.Register(() => release.Wait(2 * GuardMilliseconds));
+            connecting.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new IOException("Unreachable");
+        };
+        var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock);
+        try {
+            await connecting.Task.WaitAsync(TestCancellationToken);
+            sink.Emit(CreateEvent("undeliverable"));
+
+            var disposing = Task.Run(sink.Dispose, TestCancellationToken);
+            (await clock.NextWaitAsync()).Complete();
+
+            await disposing.WaitAsync(TestCancellationToken);
+        } finally {
+            release.Set();
+        }
+    }
+
+
     [Fact]
     public void Sink_WithANegativeTimeLimit_ShouldBeRejected()
     {

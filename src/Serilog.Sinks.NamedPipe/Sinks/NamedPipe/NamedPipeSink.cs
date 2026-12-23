@@ -116,10 +116,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         if (disposing) {
             try {
                 DrainAsync().GetAwaiter().GetResult();
-                if (!SinkCancellation.IsCancellationRequested) {
-                    SinkCancellation.Cancel();
-                }
-                SinkCancellation.Dispose();
+                CancelOffThread(SinkCancellation);
             } catch {
                 //Ignored
             }
@@ -140,15 +137,12 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         }
 
         await DrainAsync().ConfigureAwait(false);
-        if (!SinkCancellation.IsCancellationRequested) {
-            SinkCancellation.Cancel();
-        }
+        CancelOffThread(SinkCancellation);
         try {
             await Worker.ConfigureAwait(false);
         } catch {
             //Ignored
         }
-        SinkCancellation.Dispose();
 
         _isDisposed = true;
     }
@@ -164,10 +158,22 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         using var limit = new CancellationTokenSource();
         var timeLimit = DelayAsync(_drainTimeout, limit.Token);
-        _disposing.Cancel();
+        CancelOffThread(_disposing);
         await Task.WhenAny(Worker, timeLimit).ConfigureAwait(false);
         limit.Cancel();
     }
+
+
+    /// <summary>
+    /// Cancels without running the cancellation callbacks on the calling thread. They, and whatever resumes inline from them,
+    /// include the caller's code, which could block the thread that is disposing of the sink past its time limit.
+    /// </summary>
+    private static void CancelOffThread(CancellationTokenSource source)
+#if NET8_0_OR_GREATER
+        => _ = source.CancelAsync();
+#else
+        => _ = Task.Run(source.Cancel);
+#endif
 
 
     private async Task StartAsyncMessagePump()
@@ -232,11 +238,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             }
             if (LogChannel.Reader.Completion.IsCompleted) {
                 //Disposing, and everything queued has been written, so no more sessions are needed
-                try {
-                    SinkCancellation.Cancel();
-                } catch (ObjectDisposedException) {
-                    //Dispose gave up waiting, and it cancels before disposing of the source
-                }
+                SinkCancellation.Cancel();
             }
             _sinkToken.ThrowIfCancellationRequested();
 
@@ -331,7 +333,8 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private TimeSpan _retryDelay = InitialRetryDelay;
     private static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(2);
     private readonly TimeSpan _drainTimeout;
-    //Never disposed: it has no timer or wait handle, and the pump may still read its token after Dispose has returned
+    //Neither this nor SinkCancellation is ever disposed: they have no timer or wait handle, and the pump or their callbacks
+    //may still be using them after Dispose has returned
     private readonly CancellationTokenSource _disposing = new();
     private bool _hasDisposingEndedAWait;
     private long _eventsWritten;
