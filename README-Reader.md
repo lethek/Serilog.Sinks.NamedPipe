@@ -31,6 +31,32 @@ await foreach (var msg in reader.ReadAllLogEventsAsync(cancellationToken)) {
 }
 ```
 
+## Reading a single connected pipe
+
+If you accept connections yourself, the static `ReadAllLogEventsAsync` and `ReadAllLinesAsync` methods also take a connected `PipeStream`. They read until the pipe closes and do not reconnect. You keep ownership of the pipe, so dispose of it yourself. On Windows, create the pipe with `PipeOptions.Asynchronous` so that reads can be cancelled.
+
+```csharp
+await foreach (var logEvent in NamedPipeAsyncReader.ReadAllLogEventsAsync(pipe, cancellationToken: cancellationToken)) {
+    Console.WriteLine($"Received log: {logEvent.RenderMessage()}");
+}
+```
+
+## Options
+
+`NamedPipeReaderOptions` can be passed to the constructor and to the static methods. The encoding argument is then required, and `null` means UTF-8 without BOM.
+
+* `MaxLineLength` is the longest line or message accepted, counted in decoded characters. The default is 1,048,576, and it applies even when no options are passed. Longer ones are skipped.
+* `OnLineSkipped` is called for each skipped line or message with the reason: `TooLong`, `NotLogEvent` or `InvalidEncoding`. `NotLogEvent` includes the text and the parsing error. An exception thrown by the callback reaches the caller of the enumeration.
+* `InvalidEncoding` is only reported when the encoding throws on invalid bytes, such as `new UTF8Encoding(false, true)`. The default encoding replaces them instead. Only the line or message holding the invalid bytes is skipped.
+
+```csharp
+var options = new NamedPipeReaderOptions {
+    MaxLineLength = 64 * 1024,
+    OnLineSkipped = skipped => Console.WriteLine($"Skipped a line: {skipped.Reason}")
+};
+var reader = new NamedPipeAsyncReader(getPipeConnection, null, options);
+```
+
 ## License
 
 This library is licensed under the [MIT License](https://opensource.org/licenses/MIT).

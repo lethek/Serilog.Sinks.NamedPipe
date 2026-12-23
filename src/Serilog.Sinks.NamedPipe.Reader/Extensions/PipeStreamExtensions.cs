@@ -15,6 +15,7 @@ public static class PipeStreamExtensions
     /// Asynchronously reads a message from a pipe stream and returns its byte representation stored in a read-only memory block.
     /// The message is read as a whole, so the method will not return until the whole message is read.
     /// The named-pipe must be in <see cref="E:PipeTransmissionMode.Message"/> mode.
+    /// There is no limit on the length of the message, so do not use it with a peer which is not trusted.
     /// </summary>
     /// <param name="pipe">The <see cref="PipeStream"/> instance to read from.</param>
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
@@ -58,6 +59,7 @@ public static class PipeStreamExtensions
     /// Reads a message from a pipe stream and returns its byte representation stored in a read-only memory block.
     /// The message is read as a whole, so the method will not return until the whole message is read.
     /// The named-pipe must be in <see cref="E:PipeTransmissionMode.Message"/> mode.
+    /// There is no limit on the length of the message, so do not use it with a peer which is not trusted.
     /// </summary>
     /// <param name="pipe">The <see cref="PipeStream"/> instance to read from.</param>
     /// <returns>A read-only memory block of the read message's bytes, or null if there is no message to read.</returns>
@@ -100,6 +102,7 @@ public static class PipeStreamExtensions
     /// Asynchronously reads a message from a pipe stream and returns its byte representation stored in a read-only memory block.
     /// The message is read as a whole, so the method will not return until the whole message is read.
     /// The named-pipe must be in <see cref="E:PipeTransmissionMode.Message"/> mode.
+    /// There is no limit on the length of the message, so do not use it with a peer which is not trusted.
     /// </summary>
     /// <param name="pipe">The <see cref="PipeStream"/> instance to read from.</param>
     /// <param name="encoding">Character encoding to use when reading from the <paramref name="pipe"/>. The default is UTF-8 without BOM.</param>
@@ -118,6 +121,7 @@ public static class PipeStreamExtensions
     /// Reads a message from a pipe stream and returns its raw string representation using the specified <paramref name="encoding"/>.
     /// The message is read as a whole, so the method will not return until the whole message is read.
     /// The named-pipe must be in <see cref="E:PipeTransmissionMode.Message"/> mode.
+    /// There is no limit on the length of the message, so do not use it with a peer which is not trusted.
     /// </summary>
     /// <param name="pipe">The <see cref="PipeStream"/> instance to read from.</param>
     /// <param name="encoding">Character encoding to use when reading from the <paramref name="pipe"/>. The default is UTF-8 without BOM.</param>

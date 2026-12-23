@@ -86,6 +86,56 @@ Log.Logger = new LoggerConfiguration()
     .CreateLogger();
 ```
 
+## Retrying
+
+A *session* is the whole life of one connection. It calls the factory, writes queued events until the pipe breaks or the
+sink is disposed, then disposes the pipe. A session can last for days.
+
+By default the sink runs one session after another. After a run that wrote no events it waits: 100 ms at first, doubling
+each time up to 30 seconds, and starting again from 100 ms once an event is written.
+
+To choose your own retry policy, pass a `sessionRunner` to `NamedPipe`, `NamedPipeClient` or `NamedPipeServer`. It is
+given a delegate which runs one session, and may call it as often as it likes, but only one call at a time (a second
+call while one is running throws `InvalidOperationException`). How a session ends tells the policy what happened:
+
+| What happened                                                        | The session                          |
+|----------------------------------------------------------------------|--------------------------------------|
+| It could not connect                                                 | throws                               |
+| It connected, but the pipe closed or broke before any event was written | throws                            |
+| It wrote at least one event, then the pipe closed or broke           | returns normally                     |
+| The sink was disposed                                                | throws `OperationCanceledException`  |
+
+The sink's own wait still applies between runs that write no events, so a policy which gives up cannot cause a tight loop.
+
+Do not put a timeout around a session (such as a Polly timeout strategy): it would cut off a healthy connection.
+
+For example, using [Polly](https://www.pollydocs.org/) (which this package does not depend on):
+
+```csharp
+var pipeline = new ResiliencePipelineBuilder()
+    .AddRetry(new RetryStrategyOptions {
+        MaxRetryAttempts = int.MaxValue,
+        BackoffType = DelayBackoffType.Exponential,
+        Delay = TimeSpan.FromSeconds(1),
+        MaxDelay = TimeSpan.FromMinutes(5),
+        UseJitter = true
+    })
+    .Build();
+
+Log.Logger = new LoggerConfiguration()
+    .WriteTo.NamedPipeClient(
+        "pipeName",
+        sessionRunner: (session, cancellationToken) => pipeline.ExecuteAsync(session, cancellationToken))
+    .CreateLogger();
+```
+
+## Disposing
+
+Disposing the logger (for example with `Log.CloseAndFlush()`) stops new events being queued, then keeps sending the queued
+ones for up to `drainTimeout`, which is 2 seconds by default. It returns as soon as the queue is empty. If the sink is in
+its own wait between runs, disposing ends that wait so that one more attempt is made. A wait inside your `sessionRunner`
+is not shortened, and is cancelled at the time limit.
+
 ## Sink Options
 
 The `NamedPipeServer` and `NamedPipeClient` sinks also provide the following optional parameters:
@@ -99,6 +149,8 @@ The `NamedPipeServer` and `NamedPipeClient` sinks also provide the following opt
 | restrictedToMinimumLevel | LogEventLevel.Verbose     | The minimum level for events passed through the sink. Ignored when levelSwitch is specified.                                                                                                                                                                                           |
 | levelSwitch              | null                      | A switch allowing the pass-through minimum level to be changed at runtime.                                                                                                                                                                                                             |
 | bufferSize               | 10000                     | The size of the concurrent queue used to feed the background worker thread. If the worker is unable to write events to the named pipe quickly enough and the queue is filled, subsequent events will be dropped until room is made in the queue. Set this to 0 for an unbounded queue. |
+| sessionRunner            | null                      | Decides how the sink retries. See [Retrying](#retrying).                                                                                                                                                                                                                               |
+| drainTimeout             | 2 seconds                 | How long disposing keeps sending queued events. See [Disposing](#disposing).                                                                                                                                                                                                           |
 
 ## License
 
