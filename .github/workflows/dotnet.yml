@@ -7,6 +7,12 @@ on:
       - master
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  pull_request:
+    branches: [ main, master ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -16,18 +22,40 @@ env:
   buildConfiguration: Release
 
 jobs:
+  # The message mode tests only run on Windows, and are skipped by the build job
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-quality: 'ga'
+          dotnet-version: |
+            8.x
+            10.x
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Test
+        run: dotnet test -c ${{ env.buildConfiguration }} --no-restore
+
   build:
+    needs: test-windows
     runs-on: ubuntu-latest
     env:
       NUGET_USER: ${{ secrets.NUGET_USER }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           cache: true
           cache-dependency-path: '**/packages.lock.json'
@@ -37,30 +65,28 @@ jobs:
             10.x
 
       - name: Setup GitVersion
-        uses: gittools/actions/gitversion/setup@v3.1.1
+        uses: gittools/actions/gitversion/setup@v5
         with:
-          versionSpec: 5.x
+          versionSpec: 7.0.x
 
       - name: Execute GitVersion
-        uses: gittools/actions/gitversion/execute@v3.1.1
+        uses: gittools/actions/gitversion/execute@v5
         id: gitversion
-        with:
-          useConfigFile: true
 
       - name: Restore
         run: dotnet restore --locked-mode
 
       - name: Build
-        run: dotnet build -c ${{ env.buildConfiguration }} --no-restore -p:Version=${{ steps.gitversion.outputs.nuGetVersion }} -p:FileVersion=${{ steps.gitversion.outputs.assemblySemFileVer }} -p:AssemblyVersion=1.0.0.0
+        run: dotnet build -c ${{ env.buildConfiguration }} --no-restore -p:Version=${{ steps.gitversion.outputs.semVer }} -p:FileVersion=${{ steps.gitversion.outputs.assemblySemFileVer }} -p:AssemblyVersion=${{ steps.gitversion.outputs.assemblySemVer }}
 
       - name: Test
         run: dotnet test -c ${{ env.buildConfiguration }} --no-build -v normal --filter-not-namespace *IntegrationTests*
 
       - name: Pack
-        run: dotnet pack -c ${{ env.buildConfiguration }} -p:PackageOutputPath="${{ github.workspace }}/artifacts/" -p:PackageVersion=${{ steps.gitversion.outputs.nuGetVersion }}
+        run: dotnet pack -c ${{ env.buildConfiguration }} --no-build -p:PackageOutputPath="${{ github.workspace }}/artifacts/" -p:PackageVersion=${{ steps.gitversion.outputs.semVer }}
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nuget
           compression-level: 0
@@ -72,13 +98,13 @@ jobs:
       # so this must run immediately before the push rather than earlier in the job.
       - name: NuGet login (OIDC)
         id: nuget-login
-        if: ${{ env.NUGET_USER != '' }}
+        if: ${{ github.event_name == 'push' && env.NUGET_USER != '' }}
         uses: NuGet/login@v1
         with:
           user: ${{ env.NUGET_USER }}
 
       - name: Push
-        if: ${{ env.NUGET_USER != '' }}
+        if: ${{ github.event_name == 'push' && env.NUGET_USER != '' }}
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "${{ github.workspace }}/artifacts/"*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
