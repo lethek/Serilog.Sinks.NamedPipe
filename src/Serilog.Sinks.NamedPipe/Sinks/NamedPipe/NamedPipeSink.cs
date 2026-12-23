@@ -20,9 +20,11 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     , IAsyncDisposable
 #endif
 {
-    internal NamedPipeSink(PipeStreamFactory pipeFactory, Encoding? encoding, ITextFormatter? formatter, int capacity)
+    internal NamedPipeSink(PipeStreamFactory pipeFactory, Encoding? encoding, ITextFormatter? formatter, int capacity, PipeSessionRunner? sessionRunner = null, TimeProvider? timeProvider = null)
     {
         PipeFactory = pipeFactory;
+        SessionRunner = sessionRunner ?? (static (session, cancellationToken) => session(cancellationToken));
+        Clock = timeProvider ?? TimeProvider.System;
         Encoding = encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         Formatter = formatter ?? new CompactJsonFormatter();
 
@@ -37,9 +39,10 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                 SingleReader = true
             });
 
+        _sinkToken = SinkCancellation.Token;
         Worker = Task.Factory.StartNew(
             StartAsyncMessagePump,
-            SinkCancellation.Token,
+            _sinkToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default
         ).Unwrap();
@@ -152,61 +155,19 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private async Task StartAsyncMessagePump()
     {
         try {
-            while (!SinkCancellation.IsCancellationRequested) {
+            while (!_sinkToken.IsCancellationRequested) {
+                var writtenBefore = _eventsWritten;
                 try {
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-                    var pipe = await PipeFactory(SinkCancellation.Token).ConfigureAwait(false);
-                    await using var pipeDisposable = pipe.ConfigureAwait(false);
-#else
-                    using var pipe = await PipeFactory(SinkCancellation.Token).ConfigureAwait(false);
-#endif
-                    try {
-                        OnPipeConnected?.Invoke(this, pipe);
+                    await SessionRunner(RunSessionAsync, _sinkToken).ConfigureAwait(false);
 
-                        //A single emitted LogEvent may require several writes (depending on the Formatter). CoalescingStreamWriter
-                        //allows us to batch those writes into a single write that occurs when we manually call Flush/FlushAsync.
-                        //It's desirable to write a LogEvent in a single write when the underlying named-pipe is operating in the
-                        //PipeTransmissionMode.Message mode. If we don't use a single write per LogEvent, the reader at the other
-                        //end of the named-pipe may have difficulty determining where one LogEvent ends and another begins.
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-                        var writer = new CoalescingStreamWriter(pipe, Encoding, leaveOpen: true);
-                        await using var writerDisposable = writer.ConfigureAwait(false);
-#else
-                        using var writer = new CoalescingStreamWriter(pipe, Encoding, leaveOpen: true);
-#endif
-
-                        while (pipe.IsConnected && await LogChannel.Reader.WaitToReadAsync(SinkCancellation.Token).ConfigureAwait(false)) {
-                            if (LogChannel.Reader.TryPeek(out var logEvent)) {
-                                try {
-                                    //Write the LogEvent to the CoalescingTextWriter
-                                    Formatter.Format(logEvent, writer);
-
-                                    //Flush the CoalescingTextWriter to ensure the entire logEvent is written to the pipe using a single Write
-                                    await writer.FlushAsync(SinkCancellation.Token).ConfigureAwait(false);
-
-                                    //Now logEvent has been successfully written to the pipe, we can remove it from the queue
-                                    LogChannel.Reader.TryRead(out _);
-
-                                    //Notify listeners that the write was successful
-                                    OnWriteSuccess?.Invoke(this, logEvent);
-
-                                } catch (Exception ex) {
-                                    SelfLog.WriteLine($"Write failure: {ex}");
-                                    OnWriteFailure?.Invoke(this, logEvent, ex);
-                                    throw;
-                                }
-                            }
-                        }
-
-                    } catch (Exception ex) when (ex is not OperationCanceledException) {
-                        OnPipeBroken?.Invoke(this, pipe);
-                    } finally {
-                        OnPipeDisconnected?.Invoke(this, pipe);
-                    }
-
-                } catch (Exception ex) when (ex is not OperationCanceledException) {
+                } catch (Exception ex) when (!_sinkToken.IsCancellationRequested) {
                     SelfLog.WriteLine($"Error in message-pump (pump may retry and continue): {ex}");
                     OnMessagePumpError?.Invoke(this, ex);
+                }
+
+                if (_eventsWritten == writtenBefore) {
+                    await DelayAsync(_retryDelay, _sinkToken).ConfigureAwait(false);
+                    _retryDelay = TimeSpan.FromTicks(Math.Min(_retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
                 }
             }
 
@@ -220,12 +181,125 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     }
 
 
+    /// <summary>One session, as described by <see cref="PipeSessionRunner"/>.</summary>
+    private async ValueTask RunSessionAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _isSessionRunning, 1) != 0) {
+            throw new InvalidOperationException("A session is already running, and the queue can only have one reader.");
+        }
+
+        try {
+            //The runner may pass a token of its own, so disposing of the sink has to cancel the session too
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_sinkToken, cancellationToken);
+            try {
+                await WriteToPipeAsync(linked.Token).ConfigureAwait(false);
+            } catch (Exception ex) when (ex is not OperationCanceledException && _sinkToken.IsCancellationRequested) {
+                throw new OperationCanceledException("The sink was disposed.", ex, _sinkToken);
+            }
+            _sinkToken.ThrowIfCancellationRequested();
+
+        } finally {
+            Interlocked.Exchange(ref _isSessionRunning, 0);
+        }
+    }
+
+
+    private async ValueTask WriteToPipeAsync(CancellationToken cancellationToken)
+    {
+        var writtenBefore = _eventsWritten;
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+        var pipe = await PipeFactory(cancellationToken).ConfigureAwait(false);
+        await using var pipeDisposable = pipe.ConfigureAwait(false);
+#else
+        using var pipe = await PipeFactory(cancellationToken).ConfigureAwait(false);
+#endif
+        try {
+            OnPipeConnected?.Invoke(this, pipe);
+
+            //A single emitted LogEvent may require several writes (depending on the Formatter). CoalescingStreamWriter
+            //allows us to batch those writes into a single write that occurs when we manually call Flush/FlushAsync.
+            //It's desirable to write a LogEvent in a single write when the underlying named-pipe is operating in the
+            //PipeTransmissionMode.Message mode. If we don't use a single write per LogEvent, the reader at the other
+            //end of the named-pipe may have difficulty determining where one LogEvent ends and another begins.
+            //The writer is deliberately not disposed, because that flushes synchronously. After a failed or cancelled write it
+            //would write the event again, and could block for as long as the peer isn't reading.
+            var writer = new CoalescingStreamWriter(pipe, Encoding, leaveOpen: true);
+
+            while (pipe.IsConnected && await LogChannel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) {
+                if (LogChannel.Reader.TryPeek(out var logEvent)) {
+                    try {
+                        //Write the LogEvent to the CoalescingTextWriter
+                        Formatter.Format(logEvent, writer);
+                    } catch (Exception ex) {
+                        //This event can never be written, so drop it rather than block the events behind it
+                        writer.Discard();
+                        LogChannel.Reader.TryRead(out _);
+                        SelfLog.WriteLine($"Failed to format a log event, which has been dropped: {ex}");
+                        OnWriteFailure?.Invoke(this, logEvent, ex);
+                        continue;
+                    }
+
+                    try {
+                        //Flush the CoalescingTextWriter to ensure the entire logEvent is written to the pipe using a single Write
+                        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+                        //Now logEvent has been successfully written to the pipe, we can remove it from the queue
+                        LogChannel.Reader.TryRead(out _);
+                        _eventsWritten++;
+                        _retryDelay = InitialRetryDelay;
+
+                        //Notify listeners that the write was successful
+                        OnWriteSuccess?.Invoke(this, logEvent);
+
+                    } catch (Exception ex) {
+                        SelfLog.WriteLine($"Write failure: {ex}");
+                        OnWriteFailure?.Invoke(this, logEvent, ex);
+                        throw;
+                    }
+                }
+            }
+
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            OnPipeBroken?.Invoke(this, pipe);
+            if (_eventsWritten == writtenBefore) {
+                throw;
+            }
+            return;
+
+        } finally {
+            OnPipeDisconnected?.Invoke(this, pipe);
+        }
+
+        if (_eventsWritten == writtenBefore) {
+            throw new IOException("The pipe closed before any event was written to it.");
+        }
+    }
+
+
+    private Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+#if NET8_0_OR_GREATER
+        => Task.Delay(delay, Clock, cancellationToken);
+#else
+        => Clock.Delay(delay, cancellationToken);
+#endif
+
+
+    private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
+    private TimeSpan _retryDelay = InitialRetryDelay;
+    private long _eventsWritten;
+    private int _isSessionRunning;
+    private readonly CancellationToken _sinkToken;
+
+
     internal readonly CancellationTokenSource SinkCancellation = new();
     internal readonly ITextFormatter Formatter;
     internal readonly Channel<LogEvent> LogChannel;
     internal readonly PipeStreamFactory PipeFactory;
     internal readonly Encoding Encoding;
     internal readonly Task Worker;
+    internal readonly TimeProvider Clock;
+    internal readonly PipeSessionRunner SessionRunner;
 
 
     private bool _isDisposed;

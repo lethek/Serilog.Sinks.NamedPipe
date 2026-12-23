@@ -16,7 +16,8 @@ public class NamedPipeSinkTests
     public NamedPipeSinkTests(ITestOutputHelper output)
     {
         Output = output;
-        Debugging.SelfLog.Enable(Output.WriteLine);
+        //SelfLog is global: write to whichever test is running, as this test's output helper throws once it has finished
+        Debugging.SelfLog.Enable(message => TestContext.Current.TestOutputHelper?.WriteLine(message));
     }
 
 

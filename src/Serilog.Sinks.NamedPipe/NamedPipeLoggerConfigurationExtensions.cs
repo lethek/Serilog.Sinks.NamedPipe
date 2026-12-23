@@ -36,6 +36,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="bufferSize">The size of the concurrent queue used to feed the background worker thread. If the worker is
     /// unable to write events to the named pipe quickly enough and the queue is filled, subsequent events will be dropped
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
+    /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
+    /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
+    /// and the sink waits between runs that write nothing.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeClient(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -46,7 +49,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         ITextFormatter? formatter = null,
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
-        int bufferSize = DefaultBufferCapacity
+        int bufferSize = DefaultBufferCapacity,
+        PipeSessionRunner? sessionRunner = null
     )
     {
         var pipeFactory = pipeTransmissionMode switch {
@@ -54,7 +58,7 @@ public static class NamedPipeLoggerConfigurationExtensions
             PipeTransmissionMode.Message => NamedPipeFactories.DefaultMessageClientFactory(pipeName),
             _ => throw new NotSupportedException($"Unsupported {nameof(PipeTransmissionMode)}: {pipeTransmissionMode}")
         };
-        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize);
+        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner);
     }
 
 
@@ -74,6 +78,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="bufferSize">The size of the concurrent queue used to feed the background worker thread. If the worker is
     /// unable to write events to the named pipe quickly enough and the queue is filled, subsequent events will be dropped
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
+    /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
+    /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
+    /// and the sink waits between runs that write nothing.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeServer(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -84,7 +91,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         ITextFormatter? formatter = null,
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
-        int bufferSize = DefaultBufferCapacity
+        int bufferSize = DefaultBufferCapacity,
+        PipeSessionRunner? sessionRunner = null
     )
     {
         var pipeFactory = pipeTransmissionMode switch {
@@ -92,7 +100,7 @@ public static class NamedPipeLoggerConfigurationExtensions
             PipeTransmissionMode.Message => NamedPipeFactories.DefaultMessageServerFactory(pipeName),
             _ => throw new NotSupportedException($"Unsupported {nameof(PipeTransmissionMode)}: {pipeTransmissionMode}")
         };
-        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize);
+        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner);
     }
 
 
@@ -114,6 +122,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="bufferSize">The size of the concurrent queue used to feed the background worker thread. If the worker is
     /// unable to write events to the named pipe quickly enough and the queue is filled, subsequent events will be dropped
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
+    /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
+    /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
+    /// and the sink waits between runs that write nothing.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipe(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -122,7 +133,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         ITextFormatter? formatter = null,
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
-        int bufferSize = DefaultBufferCapacity
+        int bufferSize = DefaultBufferCapacity,
+        PipeSessionRunner? sessionRunner = null
     )
     {
         if (sinkConfiguration == null) {
@@ -131,7 +143,7 @@ public static class NamedPipeLoggerConfigurationExtensions
         if (pipeStreamFactory == null) {
             throw new ArgumentNullException(nameof(pipeStreamFactory));
         }
-        return sinkConfiguration.Sink(new NamedPipeSink(pipeStreamFactory, encoding, formatter, bufferSize), restrictedToMinimumLevel, levelSwitch);
+        return sinkConfiguration.Sink(new NamedPipeSink(pipeStreamFactory, encoding, formatter, bufferSize, sessionRunner), restrictedToMinimumLevel, levelSwitch);
     }
 
 

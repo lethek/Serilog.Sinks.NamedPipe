@@ -2,6 +2,28 @@
 
 ---
 
+## Unreleased
+
+### Breaking Changes
+
+* The sink now waits between failed connection attempts instead of retrying immediately: 100 ms at first, doubling up to 30 seconds, and reset once an event is written.
+* `NamedPipe`, `NamedPipeClient` and `NamedPipeServer` have a new optional parameter. Existing code still compiles, but assemblies compiled against an earlier version must be recompiled.
+* `OnMessagePumpError` is now also raised when a pipe closes or breaks before any event was written to it.
+
+### Features
+
+* Added the `PipeSessionRunner` delegate, passed as `sessionRunner`, for supplying your own retry policy (such as a Polly `ResiliencePipeline`).
+* Added a dependency on `Microsoft.Bcl.TimeProvider` for targets older than .NET 8.
+
+### Bug Fixes
+
+* Fixed the sink retrying in a tight loop while it could not connect.
+* Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
+* Fixed the sink stopping for good when the `PipeStreamFactory` threw an `OperationCanceledException`, such as for a connect timeout.
+* Fixed disposing the sink hanging while a write was stalled because the other end of the pipe was not reading.
+
+---
+
 ## 3.0.0
 
 ### Breaking Changes

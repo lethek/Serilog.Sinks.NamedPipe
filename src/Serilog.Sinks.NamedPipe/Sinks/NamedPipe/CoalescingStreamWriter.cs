@@ -26,6 +26,11 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 #endif
 
 
+    /// <summary>Throws away any text that has not been flushed.</summary>
+    public void Discard()
+        => _buffer.Clear();
+
+
     public override void Flush()
     {
         if (_buffer.Length > 0) {
