@@ -30,7 +30,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Serilog.Formatting.Compact.Reader" Version="4.0.0" />
+    <PackageReference Include="Serilog.Formatting.Compact.Reader" Version="4.1.0" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
