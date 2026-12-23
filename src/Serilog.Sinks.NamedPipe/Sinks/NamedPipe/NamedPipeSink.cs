@@ -20,8 +20,12 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     , IAsyncDisposable
 #endif
 {
-    internal NamedPipeSink(PipeStreamFactory pipeFactory, Encoding? encoding, ITextFormatter? formatter, int capacity, PipeSessionRunner? sessionRunner = null, TimeProvider? timeProvider = null)
+    internal NamedPipeSink(PipeStreamFactory pipeFactory, Encoding? encoding, ITextFormatter? formatter, int capacity, PipeSessionRunner? sessionRunner = null, TimeProvider? timeProvider = null, TimeSpan? drainTimeout = null)
     {
+        _drainTimeout = drainTimeout ?? DefaultDrainTimeout;
+        if (_drainTimeout < TimeSpan.Zero || _drainTimeout.TotalMilliseconds > Int32.MaxValue) {
+            throw new ArgumentOutOfRangeException(nameof(drainTimeout), drainTimeout, "The drain time limit must be zero or more, and no more than Int32.MaxValue milliseconds.");
+        }
         PipeFactory = pipeFactory;
         SessionRunner = sessionRunner ?? (static (session, cancellationToken) => session(cancellationToken));
         Clock = timeProvider ?? TimeProvider.System;
@@ -31,11 +35,9 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         LogChannel = capacity > 0
             ? Channel.CreateBounded<LogEvent>(new BoundedChannelOptions(capacity) {
                 FullMode = BoundedChannelFullMode.DropWrite,
-                SingleWriter = true,
                 SingleReader = true
             })
             : Channel.CreateUnbounded<LogEvent>(new UnboundedChannelOptions {
-                SingleWriter = true,
                 SingleReader = true
             });
 
@@ -113,11 +115,11 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         if (disposing) {
             try {
+                DrainAsync().GetAwaiter().GetResult();
                 if (!SinkCancellation.IsCancellationRequested) {
                     SinkCancellation.Cancel();
                 }
                 SinkCancellation.Dispose();
-                LogChannel.Writer.Complete();
             } catch {
                 //Ignored
             }
@@ -137,6 +139,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             return;
         }
 
+        await DrainAsync().ConfigureAwait(false);
         if (!SinkCancellation.IsCancellationRequested) {
             SinkCancellation.Cancel();
         }
@@ -146,9 +149,24 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             //Ignored
         }
         SinkCancellation.Dispose();
-        LogChannel.Writer.Complete();
 
         _isDisposed = true;
+    }
+
+
+    /// <summary>Stops events being queued, then waits until the queued ones are written or the time limit passes.</summary>
+    private async Task DrainAsync()
+    {
+        LogChannel.Writer.TryComplete();
+        if (_drainTimeout == TimeSpan.Zero || LogChannel.Reader.Completion.IsCompleted) {
+            return;
+        }
+
+        using var limit = new CancellationTokenSource();
+        var timeLimit = DelayAsync(_drainTimeout, limit.Token);
+        _disposing.Cancel();
+        await Task.WhenAny(Worker, timeLimit).ConfigureAwait(false);
+        limit.Cancel();
     }
 
 
@@ -166,7 +184,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                 }
 
                 if (_eventsWritten == writtenBefore) {
-                    await DelayAsync(_retryDelay, _sinkToken).ConfigureAwait(false);
+                    await BackOffAsync().ConfigureAwait(false);
                     _retryDelay = TimeSpan.FromTicks(Math.Min(_retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
                 }
             }
@@ -177,6 +195,22 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         } finally {
             OnMessagePumpStopped?.Invoke(this);
+        }
+    }
+
+
+    /// <summary>
+    /// The sink's own wait between runs. Disposing ends one such wait, the current or the next, so that another attempt is
+    /// made to write what is queued.
+    /// </summary>
+    private async Task BackOffAsync()
+    {
+        var disposingToken = _hasDisposingEndedAWait ? CancellationToken.None : _disposing.Token;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_sinkToken, disposingToken);
+        try {
+            await DelayAsync(_retryDelay, linked.Token).ConfigureAwait(false);
+        } catch (OperationCanceledException) when (!_sinkToken.IsCancellationRequested) {
+            _hasDisposingEndedAWait = true;
         }
     }
 
@@ -195,6 +229,14 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                 await WriteToPipeAsync(linked.Token).ConfigureAwait(false);
             } catch (Exception ex) when (ex is not OperationCanceledException && _sinkToken.IsCancellationRequested) {
                 throw new OperationCanceledException("The sink was disposed.", ex, _sinkToken);
+            }
+            if (LogChannel.Reader.Completion.IsCompleted) {
+                //Disposing, and everything queued has been written, so there is nothing left to run sessions for
+                try {
+                    SinkCancellation.Cancel();
+                } catch (ObjectDisposedException) {
+                    //Dispose gave up waiting, and it cancels before disposing of the source
+                }
             }
             _sinkToken.ThrowIfCancellationRequested();
 
@@ -270,7 +312,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             OnPipeDisconnected?.Invoke(this, pipe);
         }
 
-        if (_eventsWritten == writtenBefore) {
+        if (_eventsWritten == writtenBefore && !LogChannel.Reader.Completion.IsCompleted) {
             throw new IOException("The pipe closed before any event was written to it.");
         }
     }
@@ -287,6 +329,11 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
     private TimeSpan _retryDelay = InitialRetryDelay;
+    private static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(2);
+    private readonly TimeSpan _drainTimeout;
+    //Never disposed: it has no timer or wait handle, and the pump may still read its token after Dispose has returned
+    private readonly CancellationTokenSource _disposing = new();
+    private bool _hasDisposingEndedAWait;
     private long _eventsWritten;
     private int _isSessionRunning;
     private readonly CancellationToken _sinkToken;

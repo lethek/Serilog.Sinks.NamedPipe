@@ -129,6 +129,13 @@ Log.Logger = new LoggerConfiguration()
     .CreateLogger();
 ```
 
+## Disposing
+
+Disposing the logger (for example with `Log.CloseAndFlush()`) stops new events being queued, then keeps sending the queued
+ones for up to `drainTimeout`, which is 2 seconds by default. It returns as soon as the queue is empty. If the sink is in
+its own wait between runs, disposing ends that wait so that one more attempt is made. A wait inside your `sessionRunner`
+is not shortened, and is cancelled at the time limit.
+
 ## Sink Options
 
 The `NamedPipeServer` and `NamedPipeClient` sinks also provide the following optional parameters:
@@ -143,6 +150,7 @@ The `NamedPipeServer` and `NamedPipeClient` sinks also provide the following opt
 | levelSwitch              | null                      | A switch allowing the pass-through minimum level to be changed at runtime.                                                                                                                                                                                                             |
 | bufferSize               | 10000                     | The size of the concurrent queue used to feed the background worker thread. If the worker is unable to write events to the named pipe quickly enough and the queue is filled, subsequent events will be dropped until room is made in the queue. Set this to 0 for an unbounded queue. |
 | sessionRunner            | null                      | Decides how the sink retries. See [Retrying](#retrying).                                                                                                                                                                                                                               |
+| drainTimeout             | 2 seconds                 | How long disposing keeps sending queued events. See [Disposing](#disposing).                                                                                                                                                                                                           |
 
 ## License
 

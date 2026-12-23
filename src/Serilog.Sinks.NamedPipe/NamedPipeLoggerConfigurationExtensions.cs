@@ -39,6 +39,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
     /// and the sink waits between runs that write nothing.</param>
+    /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
+    /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
+    /// are rejected.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeClient(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -50,7 +53,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
         int bufferSize = DefaultBufferCapacity,
-        PipeSessionRunner? sessionRunner = null
+        PipeSessionRunner? sessionRunner = null,
+        TimeSpan? drainTimeout = null
     )
     {
         var pipeFactory = pipeTransmissionMode switch {
@@ -58,7 +62,7 @@ public static class NamedPipeLoggerConfigurationExtensions
             PipeTransmissionMode.Message => NamedPipeFactories.DefaultMessageClientFactory(pipeName),
             _ => throw new NotSupportedException($"Unsupported {nameof(PipeTransmissionMode)}: {pipeTransmissionMode}")
         };
-        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner);
+        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner, drainTimeout);
     }
 
 
@@ -81,6 +85,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
     /// and the sink waits between runs that write nothing.</param>
+    /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
+    /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
+    /// are rejected.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeServer(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -92,7 +99,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
         int bufferSize = DefaultBufferCapacity,
-        PipeSessionRunner? sessionRunner = null
+        PipeSessionRunner? sessionRunner = null,
+        TimeSpan? drainTimeout = null
     )
     {
         var pipeFactory = pipeTransmissionMode switch {
@@ -100,7 +108,7 @@ public static class NamedPipeLoggerConfigurationExtensions
             PipeTransmissionMode.Message => NamedPipeFactories.DefaultMessageServerFactory(pipeName),
             _ => throw new NotSupportedException($"Unsupported {nameof(PipeTransmissionMode)}: {pipeTransmissionMode}")
         };
-        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner);
+        return NamedPipe(sinkConfiguration, pipeFactory, encoding, formatter, restrictedToMinimumLevel, levelSwitch, bufferSize, sessionRunner, drainTimeout);
     }
 
 
@@ -125,6 +133,9 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
     /// and the sink waits between runs that write nothing.</param>
+    /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
+    /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
+    /// are rejected.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipe(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -134,7 +145,8 @@ public static class NamedPipeLoggerConfigurationExtensions
         LogEventLevel restrictedToMinimumLevel = LogEventLevel.Verbose,
         LoggingLevelSwitch? levelSwitch = null,
         int bufferSize = DefaultBufferCapacity,
-        PipeSessionRunner? sessionRunner = null
+        PipeSessionRunner? sessionRunner = null,
+        TimeSpan? drainTimeout = null
     )
     {
         if (sinkConfiguration == null) {
@@ -143,7 +155,7 @@ public static class NamedPipeLoggerConfigurationExtensions
         if (pipeStreamFactory == null) {
             throw new ArgumentNullException(nameof(pipeStreamFactory));
         }
-        return sinkConfiguration.Sink(new NamedPipeSink(pipeStreamFactory, encoding, formatter, bufferSize, sessionRunner), restrictedToMinimumLevel, levelSwitch);
+        return sinkConfiguration.Sink(new NamedPipeSink(pipeStreamFactory, encoding, formatter, bufferSize, sessionRunner, drainTimeout: drainTimeout), restrictedToMinimumLevel, levelSwitch);
     }
 
 

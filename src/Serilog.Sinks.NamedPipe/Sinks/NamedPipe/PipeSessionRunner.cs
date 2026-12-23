@@ -25,7 +25,8 @@ namespace Serilog.Sinks.NamedPipe;
 /// </para>
 /// </summary>
 /// <param name="session">Runs one session. Disposing the sink ends it, whichever token is passed to it.</param>
-/// <param name="cancellationToken">Cancelled when the sink is being disposed.</param>
+/// <param name="cancellationToken">Cancelled once a disposing sink has written what was queued, or its drain time limit has
+/// passed.</param>
 /// <returns>A task that completes when the runner has finished this run.</returns>
 public delegate ValueTask PipeSessionRunner(
     Func<CancellationToken, ValueTask> session,

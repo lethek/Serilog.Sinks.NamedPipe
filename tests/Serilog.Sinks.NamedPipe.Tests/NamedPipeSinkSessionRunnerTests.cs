@@ -64,7 +64,8 @@ public class NamedPipeSinkSessionRunnerTests
     {
         using var pipes = await ConnectedPipes.CreateAsync();
         var outcome = new TaskCompletionSource<Exception?>();
-        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100, Recording(outcome));
+        //No drain time limit, because the last event stays queued
+        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100, Recording(outcome), drainTimeout: TimeSpan.Zero);
 
         sink.Emit(CreateEvent("delivered"));
         Assert.Equal("delivered", await pipes.ReadEventAsync());
@@ -173,13 +174,17 @@ public class NamedPipeSinkSessionRunnerTests
     public async Task Dispose_WhileAWriteIsStalled_ShouldComplete()
     {
         using var pipes = await ConnectedPipes.CreateAsync();
-        var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100);
+        var clock = new ControlledTimeProvider();
+        var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100, timeProvider: clock);
 
         //Far more than the pipe buffers, and the peer reads only enough to know that the write has started
         sink.Emit(CreateEvent(new string('x', 16 * 1024 * 1024)));
         Assert.Equal(1, await pipes.Peer.ReadAsync(new byte[1], TestCancellationToken));
 
-        await sink.DisposeAsync();
+        var disposing = sink.DisposeAsync();
+        (await clock.NextWaitAsync()).Complete();
+
+        await disposing;
     }
 
 

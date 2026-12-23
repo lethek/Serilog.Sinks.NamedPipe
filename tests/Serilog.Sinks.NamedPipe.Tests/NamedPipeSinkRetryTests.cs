@@ -43,7 +43,8 @@ public class NamedPipeSinkRetryTests
     public async Task WhenThePeerDropsConnectionsBeforeAnyWrite_ShouldKeepWaitingLonger()
     {
         var clock = new ControlledTimeProvider();
-        await using var sink = new NamedPipeSink(ConnectedPipes.DroppedByPeerAsync, null, null, 100, timeProvider: clock);
+        //No drain time limit, because the event stays queued and this clock only advances when told to
+        await using var sink = new NamedPipeSink(ConnectedPipes.DroppedByPeerAsync, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         sink.Emit(CreateEvent("never delivered"));
 
         foreach (var milliseconds in new[] { 100, 200, 400 }) {
@@ -63,7 +64,8 @@ public class NamedPipeSinkRetryTests
         PipeStreamFactory factory = _ => ++calls == 3
             ? new ValueTask<PipeStream>(pipes.SinkEnd)
             : throw new IOException("No pipe");
-        await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock);
+        //No drain time limit, because an event stays queued and this clock only advances when told to
+        await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
 
         foreach (var milliseconds in new[] { 100, 200 }) {
             var wait = await clock.NextWaitAsync();
