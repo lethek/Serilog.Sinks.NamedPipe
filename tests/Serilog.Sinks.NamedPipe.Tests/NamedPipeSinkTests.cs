@@ -23,7 +23,7 @@ public class NamedPipeSinkTests
 
     #region Writing
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeServer_WhenEmitting_ShouldWriteToNamedPipeCorrectly()
     {
         //Setup the sink
@@ -43,7 +43,7 @@ public class NamedPipeSinkTests
     }
 
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeClient_WhenEmitting_ShouldWriteToNamedPipeCorrectly()
     {
         //Setup the sink
@@ -64,7 +64,7 @@ public class NamedPipeSinkTests
 
 
 #pragma warning disable CA1416
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     [SupportedOS(SupportedOS.Windows)]
     public async Task NamedPipeServerWithCustomFactory_WhenEmittingMessages_ShouldWriteToNamedPipeCorrectly()
     {
@@ -97,7 +97,7 @@ public class NamedPipeSinkTests
 
 
 #pragma warning disable CA1416
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     [SupportedOS(SupportedOS.Windows)]
     public async Task NamedPipeClientWithCustomFactory_WhenEmittingMessages_ShouldWriteToNamedPipeCorrectly()
     {
@@ -163,13 +163,18 @@ public class NamedPipeSinkTests
 
     #region Queueing
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeServer_WhenEmittingWhileDisconnected_ShouldQueueLogEventsUpToCapacity()
     {
         //Setup the sink
         var pipeName = GeneratePipeName();
         var pipeFactory = NamedPipeFactories.DefaultServerFactory(pipeName);
         await using var sink = new NamedPipeSink(pipeFactory, null, null, 10);
+
+        var queued = 0;
+        var dropped = 0;
+        sink.OnQueueSuccess += (_, _) => queued++;
+        sink.OnQueueFailure += (_, _) => dropped++;
 
         //Emit 20 log events while the pipe is disconnected
         for (var i = 0; i < 20; i++) {
@@ -178,6 +183,8 @@ public class NamedPipeSinkTests
 
         //We had set capacity to 10, so only the first 10 log events should be queued up; the rest should have been dropped
         Assert.Equal(10, sink.LogChannel.Reader.Count);
+        Assert.Equal(10, queued);
+        Assert.Equal(10, dropped);
 
         //Subscribe for notifications of successful log writes and inform the hypothesis of remaining queue size
         var observer = new Observer<int>();
@@ -198,13 +205,18 @@ public class NamedPipeSinkTests
     }
 
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeClient_WhenEmittingWhileDisconnected_ShouldQueueLogEventsUpToCapacity()
     {
         //Setup the sink
         var pipeName = GeneratePipeName();
         var pipeFactory = NamedPipeFactories.DefaultClientFactory(pipeName);
         await using var sink = new NamedPipeSink(pipeFactory, null, null, 10);
+
+        var queued = 0;
+        var dropped = 0;
+        sink.OnQueueSuccess += (_, _) => queued++;
+        sink.OnQueueFailure += (_, _) => dropped++;
 
         //Emit 20 log events while the pipe is disconnected
         for (var i = 0; i < 20; i++) {
@@ -213,6 +225,8 @@ public class NamedPipeSinkTests
 
         //We had set capacity to 10, so only the first 10 log events should be queued up; the rest should have been dropped
         Assert.Equal(10, sink.LogChannel.Reader.Count);
+        Assert.Equal(10, queued);
+        Assert.Equal(10, dropped);
 
         //Subscribe for notifications of successful log writes and inform the hypothesis of remaining queue size
         var observer = new Observer<int>();
@@ -236,7 +250,7 @@ public class NamedPipeSinkTests
 
     #region Reconnecting
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeClient_WhenNamedPipeIsBroken_ShouldReconnect()
     {
         using var pipeBrokenSemaphore = new SemaphoreSlim(0, 1);
@@ -262,7 +276,7 @@ public class NamedPipeSinkTests
         sink.Emit(CreateEvent("Detect broken pipe"));
 
         //Wait for the broken pipe to be detected before proceeding with trying to re-establish the connection
-        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
+        Assert.True(await pipeBrokenSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken));
 
 
         //Create a second connection to read from the pipe
@@ -280,7 +294,7 @@ public class NamedPipeSinkTests
     }
 
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task NamedPipeServer_WhenNamedPipeIsBroken_ShouldReconnect()
     {
         using var listeningSemaphore = new SemaphoreSlim(0);
@@ -723,11 +737,43 @@ public class NamedPipeSinkTests
         }
 
         //Wait until the message pump has stopped
-        await stoppedSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
+        Assert.True(await stoppedSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken));
 
         //The reader and worker tasks should now be completed
         Assert.True(worker.IsCompleted, "Worker task should be completed");
         Assert.True(reader.Completion.IsCompleted, "Channel Reader should be completed");
+    }
+
+
+    //The sink is not disposed by the test itself, so that a disposal which blocks the pump fails the test rather than hanging it
+    [Theory(Timeout = GuardMilliseconds)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispose_FromAnEventHandler_ShouldNotWaitAndShouldStillWriteTheQueuedEvents(bool asynchronously)
+    {
+        var clock = new ControlledTimeProvider();
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var connection = new TaskCompletionSource<PipeStream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(connection.Task), null, null, 100, timeProvider: clock);
+        sink.OnPipeConnected += (_, _) => {
+            if (asynchronously) {
+                sink.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            } else {
+                sink.Dispose();
+            }
+            returned.SetResult();
+        };
+
+        sink.Emit(CreateEvent("first"));
+        sink.Emit(CreateEvent("second"));
+        connection.SetResult(pipes.SinkEnd);
+
+        await returned.Task.WaitAsync(TestCancellationToken);
+        Assert.Equal("first", await pipes.ReadEventAsync());
+        Assert.Equal("second", await pipes.ReadEventAsync());
+        //The pump stops by itself, which ends its task as cancelled
+        await Task.WhenAny(sink.Worker).WaitAsync(TestCancellationToken);
     }
 
 

@@ -241,42 +241,43 @@ public class NamedPipeAsyncReader
         var decoder = _encoding.GetDecoder();
         var splitter = new LineSplitter(_maxLineLength);
         var expectPreamble = _encoding.GetPreamble().Length > 0;
-        var newLine = _encoding.GetBytes("\n");
+        //A decoder which throws doesn't say which line the invalid bytes were in, and can't carry on from where it was. So an
+        //encoding which throws has its bytes recorded instead, and is decoded a byte at a time to find the line.
+        DecodingErrorRecorder? errors = null;
+        if (_encoding.DecoderFallback is DecoderExceptionFallback) {
+            decoder.Fallback = errors = new DecodingErrorRecorder();
+        }
 
-        while (pipe.IsConnected) {
-            var bytesRead = await pipe.ReadAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
-            if (bytesRead == 0) {
-                break;
-            }
+        var open = true;
+        while (open) {
+            var bytesRead = pipe.IsConnected
+                ? await pipe.ReadAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false)
+                : 0;
+            //The last time round decodes nothing, but flushes a character which the pipe closed partway through
+            open = bytesRead > 0;
 
-            int count;
-            DecoderFallbackException? invalid = null;
-            try {
-                count = decoder.GetChars(bytes, 0, bytesRead, chars, 0);
-            } catch (DecoderFallbackException ex) {
-                //Only an encoding which throws on invalid bytes gets here. Nothing says where in this read they were, so all
-                //of it is dropped, along with the line it was part of.
-                invalid = ex;
-                count = 0;
-                decoder.Reset();
-                var endsLine = bytesRead >= newLine.Length && bytes.AsSpan(bytesRead - newLine.Length, newLine.Length).SequenceEqual(newLine);
-                splitter.DiscardLine(toNextLineEnding: !endsLine);
-            }
-            if (invalid != null) {
-                _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: invalid));
-                continue;
-            }
+            var offset = 0;
+            do {
+                var length = errors == null ? bytesRead : Math.Min(1, bytesRead - offset);
+                var count = decoder.GetChars(bytes, offset, length, chars, 0, flush: !open);
+                offset += length;
 
-            var position = 0;
-            if (expectPreamble && count > 0) {
-                expectPreamble = false;
-                position = chars[0] == '\uFEFF' ? 1 : 0;
-            }
+                //The invalid bytes come before the characters decoded along with them, which may end their line
+                if (errors?.Take() is { } error && splitter.DiscardLine()) {
+                    _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: error));
+                }
 
-            while (splitter.TryReadLine(chars.AsSpan(0, count), ref position, out var line)) {
-                yield return line;
-                cancellationToken.ThrowIfCancellationRequested();
-            }
+                var position = 0;
+                if (expectPreamble && count > 0) {
+                    expectPreamble = false;
+                    position = chars[0] == '\uFEFF' ? 1 : 0;
+                }
+
+                while (splitter.TryReadLine(chars.AsSpan(0, count), ref position, out var line)) {
+                    yield return line;
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            } while (offset < bytesRead);
         }
 
         if (splitter.TakeUnfinishedLine() is { } lastLine) {

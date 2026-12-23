@@ -28,6 +28,9 @@
 * `ReadAllLogEventsAsync` now skips a line which is not a log event instead of throwing and ending the enumeration.
 * The reader no longer ends the enumeration when an encoding which throws on invalid bytes rejects what it read. The line or message is skipped and reported to `OnLineSkipped` with the new `InvalidEncoding` reason.
 * A formatter which flushes the `TextWriter` it is given no longer writes part of an event to the pipe. The sink ignores the flush and still sends each event in a single write.
+* The reader now decodes a character which the pipe closed partway through, giving the replacement character or an `InvalidEncoding` report, instead of returning the cut-off line as if it were whole.
+* Fixed the sink raising `OnQueueSuccess` for an event which a full queue dropped. It now raises `OnQueueFailure`.
+* Disposing the sink from one of its own event handlers returns at once, and the queued events are still sent.
 * Fixed the sink retrying in a tight loop while it could not connect.
 * Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
 * Fixed an event that the `Encoding` cannot encode being retried forever. It is now dropped and reported in the same way.

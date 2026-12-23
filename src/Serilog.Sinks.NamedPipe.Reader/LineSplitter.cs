@@ -61,13 +61,15 @@ internal sealed class LineSplitter(int maxLineLength)
     }
 
 
-    /// <summary>Throws away the unfinished line.</summary>
-    /// <param name="toNextLineEnding">Whether to also discard what follows, up to the next line ending.</param>
-    public void DiscardLine(bool toNextLineEnding)
+    /// <summary>Throws away the line being read, including what follows up to its line ending.</summary>
+    /// <returns><see langword="false"/> if it was already being thrown away.</returns>
+    public bool DiscardLine()
     {
+        var wasDiscarding = _discarding;
         _line.Clear();
         _afterCarriageReturn = false;
-        _discarding = toNextLineEnding;
+        _discarding = true;
+        return !wasDiscarding;
     }
 
 

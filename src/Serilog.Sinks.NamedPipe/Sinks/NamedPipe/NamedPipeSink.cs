@@ -34,7 +34,9 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         LogChannel = capacity > 0
             ? Channel.CreateBounded<LogEvent>(new BoundedChannelOptions(capacity) {
-                FullMode = BoundedChannelFullMode.DropWrite,
+                //Nothing waits for space, because only TryWrite is used. It returns false when full, whereas DropWrite
+                //would drop the event and return true.
+                FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true
             })
             : Channel.CreateUnbounded<LogEvent>(new UnboundedChannelOptions {
@@ -115,8 +117,13 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         if (disposing) {
             try {
-                DrainAsync().GetAwaiter().GetResult();
-                CancelOffThread(SinkCancellation);
+                var stopping = DrainThenCancelAsync();
+                if (_isInPump.Value) {
+                    //A handler run by the pump cannot wait for the pump, which carries on draining after this returns.
+                    //The sink is not marked as disposed, so that disposing of it again waits for that.
+                    return;
+                }
+                stopping.GetAwaiter().GetResult();
             } catch {
                 //Ignored
             }
@@ -136,8 +143,11 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             return;
         }
 
-        await DrainAsync().ConfigureAwait(false);
-        CancelOffThread(SinkCancellation);
+        var stopping = DrainThenCancelAsync();
+        if (_isInPump.Value) {
+            return;
+        }
+        await stopping.ConfigureAwait(false);
 
         //Gives the pump time to release the pipe, but a factory or session runner may ignore its token and never return
         using var limit = new CancellationTokenSource();
@@ -145,6 +155,13 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         limit.Cancel();
 
         _isDisposed = true;
+    }
+
+
+    private async Task DrainThenCancelAsync()
+    {
+        await DrainAsync().ConfigureAwait(false);
+        CancelOffThread(SinkCancellation);
     }
 
 
@@ -178,6 +195,8 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
     private async Task StartAsyncMessagePump()
     {
+        //Flows to everything the pump calls, including the caller's event handlers
+        _isInPump.Value = true;
         try {
             while (!_sinkToken.IsCancellationRequested) {
                 var writtenBefore = _eventsWritten;
@@ -338,6 +357,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     //may still be using them after Dispose has returned
     private readonly CancellationTokenSource _disposing = new();
     private bool _hasDisposingEndedAWait;
+    private readonly AsyncLocal<bool> _isInPump = new();
     private long _eventsWritten;
     private int _isSessionRunning;
     private readonly CancellationToken _sinkToken;

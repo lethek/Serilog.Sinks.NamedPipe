@@ -206,6 +206,64 @@ public class NamedPipeAsyncReaderTests
     }
 
 
+    [Theory(Timeout = HungTestTimeout)]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\r\n")]
+    public async Task ReadAllLines_WithBytesThatAStrictEncodingRejects_ShouldSkipOnlyTheLineTheyAreIn(string ending)
+    {
+        var skipped = new List<SkippedLineReason>();
+        var options = new NamedPipeReaderOptions { OnLineSkipped = x => skipped.Add(x.Reason) };
+        byte[] bytes = [.. Encoding.UTF8.GetBytes($"ok0{ending}bad"), 0xFF, .. Encoding.UTF8.GetBytes($"line{ending}ok1{ending}ok2{ending}")];
+
+        var lines = await ReadLinesAsync(bytes, StrictUtf8, options);
+
+        Assert.Equal(["ok0", "ok1", "ok2"], lines);
+        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+    }
+
+
+    [Fact(Timeout = HungTestTimeout)]
+    public async Task ReadAllLines_WithBytesThatAStrictMultiByteEncodingRejects_ShouldStayAlignedWithTheLinesAfterThem()
+    {
+        var encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
+        var skipped = new List<SkippedLineReason>();
+        var options = new NamedPipeReaderOptions { OnLineSkipped = x => skipped.Add(x.Reason) };
+        //A high surrogate with no low surrogate after it
+        byte[] bytes = [.. encoding.GetBytes("ok0\n"), 0x00, 0xD8, .. encoding.GetBytes("\nok1\nok2\n")];
+
+        var lines = await ReadLinesAsync(bytes, encoding, options);
+
+        Assert.Equal(["ok0", "ok1", "ok2"], lines);
+        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+    }
+
+
+    [Fact(Timeout = HungTestTimeout)]
+    public async Task ReadAllLines_WhenThePipeClosesPartwayThroughACharacter_ShouldMarkTheCutOffCharacter()
+    {
+        byte[] bytes = [.. Encoding.UTF8.GetBytes("ok\nabc"), 0xE2];
+
+        var lines = await ReadLinesAsync(bytes);
+
+        Assert.Equal(["ok", "abc�"], lines);
+    }
+
+
+    [Fact(Timeout = HungTestTimeout)]
+    public async Task ReadAllLines_WhenThePipeClosesPartwayThroughACharacterAStrictEncodingRejects_ShouldSkipTheCutOffLine()
+    {
+        var skipped = new List<SkippedLineReason>();
+        var options = new NamedPipeReaderOptions { OnLineSkipped = x => skipped.Add(x.Reason) };
+        byte[] bytes = [.. Encoding.UTF8.GetBytes("ok\nabc"), 0xE2];
+
+        var lines = await ReadLinesAsync(bytes, StrictUtf8, options);
+
+        Assert.Equal(["ok"], lines);
+        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+    }
+
+
     [Fact(Timeout = HungTestTimeout)]
     public async Task ReadAllLogEvents_WithBytesThatAStrictEncodingRejects_ShouldReadTheNextEvent()
     {
