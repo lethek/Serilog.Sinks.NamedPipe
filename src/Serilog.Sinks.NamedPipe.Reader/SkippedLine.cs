@@ -16,9 +16,9 @@ public sealed class SkippedLine
     /// <summary>Why it was skipped.</summary>
     public SkippedLineReason Reason { get; }
 
-    /// <summary>The skipped text, or <see langword="null"/> if the reason is <see cref="SkippedLineReason.TooLong"/>.</summary>
+    /// <summary>The skipped text. Only set when the reason is <see cref="SkippedLineReason.NotLogEvent"/>.</summary>
     public string? Text { get; }
 
-    /// <summary>The parsing error, or <see langword="null"/> if the reason is <see cref="SkippedLineReason.TooLong"/>.</summary>
+    /// <summary>The parsing or decoding error, or <see langword="null"/> if the reason is <see cref="SkippedLineReason.TooLong"/>.</summary>
     public Exception? Exception { get; }
 }

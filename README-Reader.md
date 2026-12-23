@@ -46,7 +46,8 @@ await foreach (var logEvent in NamedPipeAsyncReader.ReadAllLogEventsAsync(pipe, 
 `NamedPipeReaderOptions` can be passed to the constructor and to the static methods. The encoding argument is then required, and `null` means UTF-8 without BOM.
 
 * `MaxLineLength` is the longest line or message accepted, counted in decoded characters. The default is 1,048,576, and it applies even when no options are passed. Longer ones are skipped.
-* `OnLineSkipped` is called for each skipped line or message with the reason, `TooLong` or `NotLogEvent`. `NotLogEvent` includes the text and the parsing error. An exception thrown by the callback reaches the caller of the enumeration.
+* `OnLineSkipped` is called for each skipped line or message with the reason: `TooLong`, `NotLogEvent` or `InvalidEncoding`. `NotLogEvent` includes the text and the parsing error. An exception thrown by the callback reaches the caller of the enumeration.
+* `InvalidEncoding` is only reported when the encoding throws on invalid bytes, such as `new UTF8Encoding(false, true)`. The default encoding replaces them instead. In byte mode the reader cannot tell which line the invalid bytes were in, so it may also skip valid lines that arrived in the same read.
 
 ```csharp
 var options = new NamedPipeReaderOptions {

@@ -26,7 +26,7 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 #endif
 
 
-    /// <summary>Throws away anything that has not been flushed.</summary>
+    /// <summary>Throws away anything that has not been written to the stream.</summary>
     public void Discard()
     {
         _buffer.Clear();
@@ -34,7 +34,7 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
     }
 
 
-    /// <summary>Encodes the buffered text ready for the next flush, so that an encoding failure is thrown before any write.</summary>
+    /// <summary>Encodes the buffered text ready for the next write, so that an encoding failure is thrown before any write.</summary>
     public void Encode()
     {
         if (_buffer.Length > 0) {
@@ -44,21 +44,12 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
     }
 
 
-    public override void Flush()
-    {
-        Encode();
-        if (_encoded is { } bytes) {
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-            stream.Write(bytes.AsSpan());
-#else
-            stream.Write(bytes, 0, bytes.Length);
-#endif
-            stream.Flush();
-            _encoded = null;
-        }
-    }
+    //The flush methods do nothing, because the formatter is given this writer and must not be able to write part of an
+    //event to the stream. Only WriteBufferedAsync writes to it.
+    public override void Flush() { }
 
-    
+
+
     public override Task WriteAsync(char value)
     {
         _buffer.Append(value);
@@ -74,18 +65,17 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 
 
     public override Task FlushAsync()
-        => FlushAsyncCore(default);
+        => Task.CompletedTask;
 
 
 #if NET8_0_OR_GREATER
     public override Task FlushAsync(CancellationToken cancellationToken)
-#else
-    public Task FlushAsync(CancellationToken cancellationToken)
+        => Task.CompletedTask;
 #endif
-        => FlushAsyncCore(cancellationToken);
 
 
-    public async Task FlushAsyncCore(CancellationToken cancellationToken)
+    /// <summary>Writes everything buffered to the stream in a single write.</summary>
+    public async Task WriteBufferedAsync(CancellationToken cancellationToken)
     {
         Encode();
         if (_encoded is not { } bytes) {
@@ -104,11 +94,8 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) {
-            Flush();
-            if (!leaveOpen) {
-                stream.Dispose();
-            }
+        if (disposing && !leaveOpen) {
+            stream.Dispose();
         }
         base.Dispose(disposing);
     }

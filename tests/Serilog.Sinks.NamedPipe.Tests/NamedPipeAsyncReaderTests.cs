@@ -172,6 +172,61 @@ public class NamedPipeAsyncReaderTests
         Assert.Equal("disconnect this peer", exception.Message);
     }
 
+
+    [Theory(Timeout = HungTestTimeout)]
+    [InlineData("\n", "")]
+    [InlineData("the rest", " of the line\n")]
+    public async Task ReadAllLines_WithBytesThatAStrictEncodingRejects_ShouldReportThemAndReadTheNextLine(string afterInvalidByte, string beforeNextLine)
+    {
+        var reported = new TaskCompletionSource<SkippedLine>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new NamedPipeReaderOptions { OnLineSkipped = reported.SetResult };
+        var pipeName = GeneratePipeName();
+        await using var peer = CreatePeer(pipeName);
+        await using var lines = NamedPipeAsyncReader
+            .ReadAllLinesAsync(NamedPipeFactories.DefaultClientFactory(pipeName), StrictUtf8, options, TestCancellationToken)
+            .GetAsyncEnumerator(TestCancellationToken);
+
+        var next = lines.MoveNextAsync();
+        await peer.WaitForConnectionAsync(TestCancellationToken);
+        await WriteAsync(peer, "first\n");
+        Assert.True(await next);
+        Assert.Equal("first", lines.Current);
+
+        next = lines.MoveNextAsync();
+        byte[] invalid = [0xFF, .. Encoding.UTF8.GetBytes(afterInvalidByte)];
+        await peer.WriteAsync(invalid, TestCancellationToken);
+        var skipped = await reported.Task.WaitAsync(TestCancellationToken);
+        Assert.Equal(SkippedLineReason.InvalidEncoding, skipped.Reason);
+        Assert.Null(skipped.Text);
+        Assert.IsType<DecoderFallbackException>(skipped.Exception);
+
+        await WriteAsync(peer, beforeNextLine + "ok\n");
+        Assert.True(await next);
+        Assert.Equal("ok", lines.Current);
+    }
+
+
+    [Fact(Timeout = HungTestTimeout)]
+    public async Task ReadAllLogEvents_WithBytesThatAStrictEncodingRejects_ShouldReadTheNextEvent()
+    {
+        var reported = new TaskCompletionSource<SkippedLineReason>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new NamedPipeReaderOptions { OnLineSkipped = x => reported.SetResult(x.Reason) };
+        var pipeName = GeneratePipeName();
+        await using var peer = CreatePeer(pipeName);
+        await using var events = NamedPipeAsyncReader
+            .ReadAllLogEventsAsync(NamedPipeFactories.DefaultClientFactory(pipeName), StrictUtf8, options, TestCancellationToken)
+            .GetAsyncEnumerator(TestCancellationToken);
+
+        var next = events.MoveNextAsync();
+        await peer.WaitForConnectionAsync(TestCancellationToken);
+        await peer.WriteAsync(new byte[] { 0xFF, (byte)'\n' }, TestCancellationToken);
+        Assert.Equal(SkippedLineReason.InvalidEncoding, await reported.Task.WaitAsync(TestCancellationToken));
+
+        await WriteAsync(peer, Clef("after"));
+        Assert.True(await next);
+        Assert.Equal("after", events.Current.RenderMessage());
+    }
+
     #endregion
 
 
@@ -209,6 +264,36 @@ public class NamedPipeAsyncReaderTests
         Assert.Equal("ok", lines.Current);
         Assert.Equal(SkippedLineReason.TooLong, Assert.Single(skipped).Reason);
         await writing;
+    }
+
+
+    [Fact(Timeout = HungTestTimeout)]
+    [SupportedOS(SupportedOS.Windows)]
+    public async Task ReadAllLines_InMessageMode_ShouldSkipAMessageThatAStrictEncodingRejectsAndReadTheNext()
+    {
+        var skipped = new List<SkippedLine>();
+        var options = new NamedPipeReaderOptions { OnLineSkipped = skipped.Add };
+        var pipeName = GeneratePipeName();
+        await using var peer = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
+        var factory = NamedPipeFactories.CreateFactory(
+            () => new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous),
+            async (client, cancellationToken) => {
+                await client.ConnectAsync(cancellationToken);
+                client.ReadMode = PipeTransmissionMode.Message;
+            }
+        );
+        await using var lines = NamedPipeAsyncReader
+            .ReadAllLinesAsync(factory, StrictUtf8, options, TestCancellationToken)
+            .GetAsyncEnumerator(TestCancellationToken);
+
+        var next = lines.MoveNextAsync();
+        await peer.WaitForConnectionAsync(TestCancellationToken);
+        await peer.WriteAsync(new byte[] { (byte)'a', 0xFF, (byte)'b' }, TestCancellationToken);
+        await WriteAsync(peer, "ok");
+
+        Assert.True(await next);
+        Assert.Equal("ok", lines.Current);
+        Assert.Equal(SkippedLineReason.InvalidEncoding, Assert.Single(skipped).Reason);
     }
 #pragma warning restore CA1416
 
@@ -398,6 +483,8 @@ public class NamedPipeAsyncReaderTests
         => $$"""{"@t":"2026-01-01T00:00:00Z","@mt":"{{message}}"}""" + "\n";
 
 
+    //Throws on invalid bytes instead of replacing them
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     //Only guards which fail a hung test; no test depends on how long anything takes
     private const int HungTestTimeout = 30_000;

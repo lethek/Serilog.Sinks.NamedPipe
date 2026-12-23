@@ -241,6 +241,7 @@ public class NamedPipeAsyncReader
         var decoder = _encoding.GetDecoder();
         var splitter = new LineSplitter(_maxLineLength);
         var expectPreamble = _encoding.GetPreamble().Length > 0;
+        var newLine = _encoding.GetBytes("\n");
 
         while (pipe.IsConnected) {
             var bytesRead = await pipe.ReadAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
@@ -248,7 +249,24 @@ public class NamedPipeAsyncReader
                 break;
             }
 
-            var count = decoder.GetChars(bytes, 0, bytesRead, chars, 0);
+            int count;
+            DecoderFallbackException? invalid = null;
+            try {
+                count = decoder.GetChars(bytes, 0, bytesRead, chars, 0);
+            } catch (DecoderFallbackException ex) {
+                //Only an encoding which throws on invalid bytes gets here. Nothing says where in this read they were, so all
+                //of it is dropped, along with the line it was part of.
+                invalid = ex;
+                count = 0;
+                decoder.Reset();
+                var endsLine = bytesRead >= newLine.Length && bytes.AsSpan(bytesRead - newLine.Length, newLine.Length).SequenceEqual(newLine);
+                splitter.DiscardLine(toNextLineEnding: !endsLine);
+            }
+            if (invalid != null) {
+                _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: invalid));
+                continue;
+            }
+
             var position = 0;
             if (expectPreamble && count > 0) {
                 expectPreamble = false;
@@ -276,20 +294,33 @@ public class NamedPipeAsyncReader
         var message = new StringBuilder();
 
         while (pipe.IsConnected) {
-            var tooLong = false;
+            var skipping = false;
             do {
                 var bytesRead = await pipe.ReadAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
                 if (bytesRead == 0) {
                     break;
                 }
 
-                var count = decoder.GetChars(bytes, 0, bytesRead, chars, 0, pipe.IsMessageComplete);
-                if (tooLong) {
+                int count;
+                DecoderFallbackException? invalid = null;
+                try {
+                    count = decoder.GetChars(bytes, 0, bytesRead, chars, 0, pipe.IsMessageComplete);
+                } catch (DecoderFallbackException ex) {
+                    //Only an encoding which throws on invalid bytes gets here
+                    invalid = ex;
+                    count = 0;
+                    decoder.Reset();
+                }
+                if (skipping) {
                     continue;
                 }
 
-                if (count > _maxLineLength - message.Length) {
-                    tooLong = true;
+                if (invalid != null) {
+                    skipping = true;
+                    message.Clear();
+                    _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: invalid));
+                } else if (count > _maxLineLength - message.Length) {
+                    skipping = true;
                     message.Clear();
                     yield return null;
                 } else {

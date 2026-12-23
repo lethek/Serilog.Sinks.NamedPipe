@@ -10,4 +10,7 @@ public enum SkippedLineReason
 
     /// <summary>It could not be parsed as a log event. Only reported when reading log events.</summary>
     NotLogEvent,
+
+    /// <summary>Its bytes were not valid in the encoding. Only reported when the encoding throws on invalid bytes.</summary>
+    InvalidEncoding,
 }

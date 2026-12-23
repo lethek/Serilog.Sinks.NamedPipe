@@ -482,6 +482,47 @@ public class NamedPipeSinkTests
         Assert.Equal(1, calls);
     }
 
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenTheFormatterFlushesBeforeFailing_ShouldWriteNoneOfTheEvent()
+    {
+        using var pipes = await ConnectedPipes.CreateAsync();
+        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, new FlushingFormatter(), 100);
+
+        sink.Emit(CreateEvent("before"));
+        sink.Emit(CreateEvent("unformattable"));
+        sink.Emit(CreateEvent("after"));
+
+        Assert.Equal("before", Render(await pipes.ReadLineAsync()));
+        var next = await pipes.ReadLineAsync();
+        Assert.DoesNotContain("partial", next);
+        Assert.Equal("after", Render(next));
+    }
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenTheFormatterFlushesAndThePipeIsBroken_ShouldWriteTheEventToTheNextPipe()
+    {
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var calls = 0;
+        PipeStreamFactory factory = cancellationToken => ++calls == 1
+            ? ConnectedPipes.DroppedByPeerAsync(cancellationToken)
+            : new ValueTask<PipeStream>(pipes.SinkEnd);
+        PipeSessionRunner runner = async (session, cancellationToken) => {
+            try {
+                await session(cancellationToken);
+            } catch (IOException) {
+                await session(cancellationToken);
+            }
+        };
+        //No drain time limit, so that a failed assertion does not leave disposal waiting
+        await using var sink = new NamedPipeSink(factory, null, new FlushingFormatter(), 100, runner, drainTimeout: TimeSpan.Zero);
+
+        sink.Emit(CreateEvent("delivered"));
+
+        Assert.Equal("delivered", await pipes.ReadEventAsync());
+    }
+
     #endregion
 
 

@@ -261,12 +261,10 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             OnPipeConnected?.Invoke(this, pipe);
 
             //A single emitted LogEvent may require several writes (depending on the Formatter). CoalescingStreamWriter
-            //allows us to batch those writes into a single write that occurs when we manually call Flush/FlushAsync.
+            //allows us to batch those writes into a single write that occurs when we call WriteBufferedAsync.
             //It's desirable to write a LogEvent in a single write when the underlying named-pipe is operating in the
             //PipeTransmissionMode.Message mode. If we don't use a single write per LogEvent, the reader at the other
             //end of the named-pipe may have difficulty determining where one LogEvent ends and another begins.
-            //The writer is deliberately not disposed, because that flushes synchronously. After a failed or cancelled write it
-            //would write the event again, and could block for as long as the peer isn't reading.
             var writer = new CoalescingStreamWriter(pipe, Encoding, leaveOpen: true);
 
             while (pipe.IsConnected && await LogChannel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) {
@@ -286,8 +284,8 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                     }
 
                     try {
-                        //Flush the CoalescingTextWriter to ensure the entire logEvent is written to the pipe using a single Write
-                        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                        //Write the entire logEvent to the pipe using a single Write
+                        await writer.WriteBufferedAsync(cancellationToken).ConfigureAwait(false);
 
                         //Now logEvent has been successfully written to the pipe, we can remove it from the queue
                         LogChannel.Reader.TryRead(out _);
