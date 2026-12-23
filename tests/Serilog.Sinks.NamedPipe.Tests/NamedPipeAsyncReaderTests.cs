@@ -471,8 +471,9 @@ public class NamedPipeAsyncReaderTests
     }
 
 
+    //Some tests write before they read. On Windows such a write never completes unless the pipe has a buffer to hold it.
     private static NamedPipeServerStream CreatePeer(string pipeName)
-        => new(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        => new(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
 
 
     private static ValueTask WriteAsync(PipeStream peer, string text)
