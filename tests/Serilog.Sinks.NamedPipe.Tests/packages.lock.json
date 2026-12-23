@@ -24,12 +24,6 @@
           "Microsoft.TestPlatform.TestHost": "18.0.1"
         }
       },
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
-      },
       "Serilog": {
         "type": "Direct",
         "requested": "[4.3.0, )",
@@ -232,12 +226,6 @@
           "Microsoft.CodeCoverage": "18.0.1",
           "Microsoft.TestPlatform.TestHost": "18.0.1"
         }
-      },
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
       },
       "Serilog": {
         "type": "Direct",

@@ -20,12 +20,6 @@
           "Microsoft.NETCore.Platforms": "1.1.0"
         }
       },
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
-      },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
         "requested": "[3.0.0, )",
@@ -124,12 +118,6 @@
           "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
         }
       },
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
-      },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
         "requested": "[3.0.0, )",
@@ -206,12 +194,6 @@
           "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
         }
       },
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
-      },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
         "requested": "[3.0.0, )",
@@ -236,12 +218,6 @@
       }
     },
     "net8.0": {
-      "NuGetizer": {
-        "type": "Direct",
-        "requested": "[1.4.7, )",
-        "resolved": "1.4.7",
-        "contentHash": "VnfkR/P/Lte/R1+FGIBHhQ3pvnCpeTMk3r3QbztZmm/chkthLjsWU/IBrxZgTVDlbXyc+RUyxrw2jZyJCPQD/g=="
-      },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
         "requested": "[3.0.0, )",
