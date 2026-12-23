@@ -3,12 +3,13 @@ using static Serilog.Sinks.NamedPipe.Tests.TestSupport;
 
 namespace Serilog.Sinks.NamedPipe.Tests;
 
+[NotInParallel(nameof(NamedPipeLoggerConfigurationExtensionsTests))]
 public class NamedPipeLoggerConfigurationExtensionsTests
 {
-    [Theory(Timeout = GuardMilliseconds)]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipe))]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient))]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer))]
+    [Test, Timeout(GuardMilliseconds)]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipe))]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient))]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer))]
     public async Task Configuration_WithAZeroTimeLimit_ShouldCancelAsSoonAsTheLoggerIsDisposed(string method)
     {
         var sessionToken = new TaskCompletionSource<CancellationToken>();
@@ -23,15 +24,15 @@ public class NamedPipeLoggerConfigurationExtensionsTests
         var disposing = logger.DisposeAsync();
 
         //Any other limit would leave the session running until the limit had passed
-        Assert.True(token.IsCancellationRequested);
+        await Assert.That(token.IsCancellationRequested).IsTrue();
         await disposing;
     }
 
 
-    [Theory(Timeout = GuardMilliseconds)]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipe))]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient))]
-    [InlineData(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer))]
+    [Test, Timeout(GuardMilliseconds)]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipe))]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient))]
+    [Arguments(nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer))]
     public async Task Configuration_ShouldRunSessionsThroughTheSuppliedRunner(string method)
     {
         var called = new TaskCompletionSource();

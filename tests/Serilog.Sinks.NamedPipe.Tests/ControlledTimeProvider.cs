@@ -15,7 +15,7 @@ internal sealed class ControlledTimeProvider : TimeProvider
 
 
     public ValueTask<ControlledWait> NextWaitAsync()
-        => _waits.Reader.ReadAsync(TestContext.Current.CancellationToken);
+        => _waits.Reader.ReadAsync(TestSupport.TestCancellationToken);
 
 
     private readonly Channel<ControlledWait> _waits = Channel.CreateUnbounded<ControlledWait>();

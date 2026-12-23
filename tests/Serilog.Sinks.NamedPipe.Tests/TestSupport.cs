@@ -13,7 +13,7 @@ internal static class TestSupport
     public const int GuardMilliseconds = 10_000;
 
 
-    public static CancellationToken TestCancellationToken => TestContext.Current.CancellationToken;
+    public static CancellationToken TestCancellationToken => TestContext.Current!.Execution.CancellationToken;
 
 
     public static string GeneratePipeName()
