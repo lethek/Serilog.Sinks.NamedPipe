@@ -1,5 +1,7 @@
 using System.IO.Pipes;
 
+using static Serilog.Sinks.NamedPipe.Tests.TestSupport;
+
 
 namespace Serilog.Sinks.NamedPipe.Tests;
 
@@ -8,11 +10,11 @@ internal sealed class ConnectedPipes : IDisposable
 {
     public static async Task<ConnectedPipes> CreateAsync()
     {
-        var name = $"SSNP-{Guid.NewGuid():N}";
+        var name = GeneratePipeName();
         var peer = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var sinkEnd = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        var accept = peer.WaitForConnectionAsync(SinkTestSupport.TestCancellationToken);
-        await sinkEnd.ConnectAsync(SinkTestSupport.TestCancellationToken);
+        var accept = peer.WaitForConnectionAsync(TestCancellationToken);
+        await sinkEnd.ConnectAsync(TestCancellationToken);
         await accept;
         return new ConnectedPipes(peer, sinkEnd);
     }
@@ -32,11 +34,11 @@ internal sealed class ConnectedPipes : IDisposable
 
 
     public async Task<string> ReadLineAsync()
-        => await _reader.ReadLineAsync(SinkTestSupport.TestCancellationToken) ?? throw new EndOfStreamException();
+        => await _reader.ReadLineAsync(TestCancellationToken) ?? throw new EndOfStreamException();
 
 
     public async Task<string> ReadEventAsync()
-        => SinkTestSupport.Render(await ReadLineAsync());
+        => Render(await ReadLineAsync());
 
 
     public void Dispose()
