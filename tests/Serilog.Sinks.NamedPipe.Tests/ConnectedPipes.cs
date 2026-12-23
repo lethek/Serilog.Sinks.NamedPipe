@@ -12,10 +12,7 @@ internal sealed class ConnectedPipes : IDisposable
     {
         var name = GeneratePipeName();
         var peer = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        var sinkEnd = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        var accept = peer.WaitForConnectionAsync(TestCancellationToken);
-        await sinkEnd.ConnectAsync(TestCancellationToken);
-        await accept;
+        var sinkEnd = await ConnectClientAsync(peer, name);
         return new ConnectedPipes(peer, sinkEnd);
     }
 

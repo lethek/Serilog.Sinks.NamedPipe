@@ -43,10 +43,9 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                 SingleReader = true
             });
 
-        _sinkToken = SinkCancellation.Token;
         Worker = Task.Factory.StartNew(
             StartAsyncMessagePump,
-            _sinkToken,
+            SinkCancellation.Token,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default
         ).Unwrap();
@@ -150,9 +149,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         await stopping.ConfigureAwait(false);
 
         //Gives the pump time to release the pipe, but a factory or session runner may ignore its token and never return
-        using var limit = new CancellationTokenSource();
-        await Task.WhenAny(Worker, DelayAsync(StopTimeout, limit.Token)).ConfigureAwait(false);
-        limit.Cancel();
+        await WaitForWorkerAsync(StopTimeout).ConfigureAwait(false);
 
         _isDisposed = true;
     }
@@ -173,10 +170,17 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             return;
         }
 
-        using var limit = new CancellationTokenSource();
-        var timeLimit = DelayAsync(_drainTimeout, limit.Token);
+        //The time limit starts before the current wait is ended
+        var waiting = WaitForWorkerAsync(_drainTimeout);
         CancelOffThread(_disposing);
-        await Task.WhenAny(Worker, timeLimit).ConfigureAwait(false);
+        await waiting.ConfigureAwait(false);
+    }
+
+
+    private async Task WaitForWorkerAsync(TimeSpan timeLimit)
+    {
+        using var limit = new CancellationTokenSource();
+        await Task.WhenAny(Worker, DelayAsync(timeLimit, limit.Token)).ConfigureAwait(false);
         limit.Cancel();
     }
 
@@ -198,12 +202,12 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         //Flows to everything the pump calls, including the caller's event handlers
         _isInPump.Value = true;
         try {
-            while (!_sinkToken.IsCancellationRequested) {
+            while (!SinkCancellation.Token.IsCancellationRequested) {
                 var writtenBefore = _eventsWritten;
                 try {
-                    await SessionRunner(RunSessionAsync, _sinkToken).ConfigureAwait(false);
+                    await SessionRunner(RunSessionAsync, SinkCancellation.Token).ConfigureAwait(false);
 
-                } catch (Exception ex) when (!_sinkToken.IsCancellationRequested) {
+                } catch (Exception ex) when (!SinkCancellation.Token.IsCancellationRequested) {
                     SelfLog.WriteLine($"Error in message-pump (pump may retry and continue): {ex}");
                     OnMessagePumpError?.Invoke(this, ex);
                 }
@@ -231,10 +235,10 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private async Task BackOffAsync()
     {
         var disposingToken = _hasDisposingEndedAWait ? CancellationToken.None : _disposing.Token;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_sinkToken, disposingToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(SinkCancellation.Token, disposingToken);
         try {
             await DelayAsync(_retryDelay, linked.Token).ConfigureAwait(false);
-        } catch (OperationCanceledException) when (!_sinkToken.IsCancellationRequested) {
+        } catch (OperationCanceledException) when (!SinkCancellation.Token.IsCancellationRequested) {
             _hasDisposingEndedAWait = true;
         }
     }
@@ -249,17 +253,17 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         try {
             //The runner may pass a token of its own, so disposing of the sink has to cancel the session too
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_sinkToken, cancellationToken);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(SinkCancellation.Token, cancellationToken);
             try {
                 await WriteToPipeAsync(linked.Token).ConfigureAwait(false);
-            } catch (Exception ex) when (ex is not OperationCanceledException && _sinkToken.IsCancellationRequested) {
-                throw new OperationCanceledException("The sink was disposed.", ex, _sinkToken);
+            } catch (Exception ex) when (ex is not OperationCanceledException && SinkCancellation.Token.IsCancellationRequested) {
+                throw new OperationCanceledException("The sink was disposed.", ex, SinkCancellation.Token);
             }
             if (LogChannel.Reader.Completion.IsCompleted) {
                 //Disposing, and everything queued has been written, so no more sessions are needed
                 SinkCancellation.Cancel();
             }
-            _sinkToken.ThrowIfCancellationRequested();
+            SinkCancellation.Token.ThrowIfCancellationRequested();
 
         } finally {
             Interlocked.Exchange(ref _isSessionRunning, 0);
@@ -279,23 +283,21 @@ public class NamedPipeSink : ILogEventSink, IDisposable
         try {
             OnPipeConnected?.Invoke(this, pipe);
 
-            //A single emitted LogEvent may require several writes (depending on the Formatter). CoalescingStreamWriter
-            //allows us to batch those writes into a single write that occurs when we call WriteBufferedAsync.
-            //It's desirable to write a LogEvent in a single write when the underlying named-pipe is operating in the
-            //PipeTransmissionMode.Message mode. If we don't use a single write per LogEvent, the reader at the other
-            //end of the named-pipe may have difficulty determining where one LogEvent ends and another begins.
-            var writer = new CoalescingStreamWriter(pipe, Encoding, leaveOpen: true);
+            //A formatter may write an event in several parts. They are gathered in a buffer so that each event goes to the
+            //pipe in a single write. In PipeTransmissionMode.Message mode each write is a separate message, so otherwise the
+            //reader could not tell where one LogEvent ends and the next begins.
+            var buffer = new FormatterBuffer(Encoding);
 
             while (pipe.IsConnected && await LogChannel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) {
                 if (LogChannel.Reader.TryPeek(out var logEvent)) {
+                    byte[] bytes;
                     try {
-                        //Write the LogEvent to the CoalescingTextWriter
-                        Formatter.Format(logEvent, writer);
+                        Formatter.Format(logEvent, buffer);
                         //Encoding is the caller's code too, and can reject what was formatted
-                        writer.Encode();
+                        bytes = buffer.TakeBytes();
                     } catch (Exception ex) {
                         //This event can never be written, so drop it rather than block the events behind it
-                        writer.Discard();
+                        buffer.Clear();
                         LogChannel.Reader.TryRead(out _);
                         SelfLog.WriteLine($"Failed to format or encode a log event, which has been dropped: {ex}");
                         OnWriteFailure?.Invoke(this, logEvent, ex);
@@ -304,7 +306,10 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
                     try {
                         //Write the entire logEvent to the pipe using a single Write
-                        await writer.WriteBufferedAsync(cancellationToken).ConfigureAwait(false);
+                        if (bytes.Length > 0) {
+                            await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
+                            await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+                        }
 
                         //Now logEvent has been successfully written to the pipe, we can remove it from the queue
                         LogChannel.Reader.TryRead(out _);
@@ -360,7 +365,6 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private readonly AsyncLocal<bool> _isInPump = new();
     private long _eventsWritten;
     private int _isSessionRunning;
-    private readonly CancellationToken _sinkToken;
 
 
     internal readonly CancellationTokenSource SinkCancellation = new();

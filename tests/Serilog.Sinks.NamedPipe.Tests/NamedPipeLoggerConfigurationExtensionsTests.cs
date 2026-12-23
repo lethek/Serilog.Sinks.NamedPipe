@@ -16,14 +16,7 @@ public class NamedPipeLoggerConfigurationExtensionsTests
             sessionToken.TrySetResult(cancellationToken);
             await Task.Delay(Timeout.Infinite, cancellationToken);
         };
-        var name = GeneratePipeName();
-        var configuration = new LoggerConfiguration();
-        _ = method switch {
-            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient) => configuration.WriteTo.NamedPipeClient(name, sessionRunner: runner, drainTimeout: TimeSpan.Zero),
-            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer) => configuration.WriteTo.NamedPipeServer(name, sessionRunner: runner, drainTimeout: TimeSpan.Zero),
-            _ => configuration.WriteTo.NamedPipe(WaitForeverAsync, sessionRunner: runner, drainTimeout: TimeSpan.Zero)
-        };
-        var logger = configuration.CreateLogger();
+        var logger = Configure(method, runner, TimeSpan.Zero).CreateLogger();
         var token = await sessionToken.Task.WaitAsync(TestCancellationToken);
         logger.Error("undeliverable");
 
@@ -46,15 +39,21 @@ public class NamedPipeLoggerConfigurationExtensionsTests
             called.TrySetResult();
             await Task.Delay(Timeout.Infinite, cancellationToken);
         };
-        var name = GeneratePipeName();
-        var configuration = new LoggerConfiguration();
-        _ = method switch {
-            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient) => configuration.WriteTo.NamedPipeClient(name, sessionRunner: runner),
-            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer) => configuration.WriteTo.NamedPipeServer(name, sessionRunner: runner),
-            _ => configuration.WriteTo.NamedPipe(_ => throw new IOException("Unused"), sessionRunner: runner)
-        };
-        await using var logger = configuration.CreateLogger();
+        await using var logger = Configure(method, runner).CreateLogger();
 
         await called.Task.WaitAsync(TestCancellationToken);
+    }
+
+
+    //The runner never calls the session, so no pipe is ever opened
+    private static LoggerConfiguration Configure(string method, PipeSessionRunner runner, TimeSpan? drainTimeout = null)
+    {
+        var name = GeneratePipeName();
+        var writeTo = new LoggerConfiguration().WriteTo;
+        return method switch {
+            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeClient) => writeTo.NamedPipeClient(name, sessionRunner: runner, drainTimeout: drainTimeout),
+            nameof(NamedPipeLoggerConfigurationExtensions.NamedPipeServer) => writeTo.NamedPipeServer(name, sessionRunner: runner, drainTimeout: drainTimeout),
+            _ => writeTo.NamedPipe(WaitForeverAsync, sessionRunner: runner, drainTimeout: drainTimeout)
+        };
     }
 }

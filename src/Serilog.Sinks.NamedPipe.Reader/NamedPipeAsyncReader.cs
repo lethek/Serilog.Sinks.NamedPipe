@@ -242,7 +242,7 @@ public class NamedPipeAsyncReader
         var splitter = new LineSplitter(_maxLineLength);
         var expectPreamble = _encoding.GetPreamble().Length > 0;
         //A decoder which throws doesn't say which line the invalid bytes were in, and can't carry on from where it was. So an
-        //encoding which throws has its bytes recorded instead, and is decoded a byte at a time to find the line.
+        //encoding which throws has its bytes recorded instead, and is decoded in pieces small enough to tell the line.
         DecodingErrorRecorder? errors = null;
         if (_encoding.DecoderFallback is DecoderExceptionFallback) {
             decoder.Fallback = errors = new DecodingErrorRecorder();
@@ -258,7 +258,7 @@ public class NamedPipeAsyncReader
 
             var offset = 0;
             do {
-                var length = errors == null ? bytesRead : Math.Min(1, bytesRead - offset);
+                var length = errors == null ? bytesRead : NextPieceLength(bytes.AsSpan(offset, bytesRead - offset));
                 var count = decoder.GetChars(bytes, offset, length, chars, 0, flush: !open);
                 offset += length;
 
@@ -286,6 +286,19 @@ public class NamedPipeAsyncReader
     }
 
 
+    //How many of the bytes can be decoded before looking for invalid ones. In UTF-8 the bytes of a line ending are never
+    //part of another character, so a piece can run to the next one. Other encodings are taken a byte at a time.
+    private int NextPieceLength(ReadOnlySpan<byte> bytes)
+    {
+        const int utf8CodePage = 65001;
+        if (_encoding.CodePage != utf8CodePage) {
+            return Math.Min(1, bytes.Length);
+        }
+        var end = bytes.IndexOfAny((byte)'\r', (byte)'\n');
+        return end < 0 ? bytes.Length : end + 1;
+    }
+
+
     //Yields null in place of a message which is too long
     private async IAsyncEnumerable<string?> ReadMessagesAsync(PipeStream pipe, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -303,24 +316,23 @@ public class NamedPipeAsyncReader
                 }
 
                 int count;
-                DecoderFallbackException? invalid = null;
                 try {
                     count = decoder.GetChars(bytes, 0, bytesRead, chars, 0, pipe.IsMessageComplete);
                 } catch (DecoderFallbackException ex) {
                     //Only an encoding which throws on invalid bytes gets here
-                    invalid = ex;
-                    count = 0;
                     decoder.Reset();
+                    if (!skipping) {
+                        skipping = true;
+                        message.Clear();
+                        _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: ex));
+                    }
+                    continue;
                 }
                 if (skipping) {
                     continue;
                 }
 
-                if (invalid != null) {
-                    skipping = true;
-                    message.Clear();
-                    _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.InvalidEncoding, exception: invalid));
-                } else if (count > _maxLineLength - message.Length) {
+                if (count > _maxLineLength - message.Length) {
                     skipping = true;
                     message.Clear();
                     yield return null;

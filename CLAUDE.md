@@ -30,7 +30,7 @@ The solution has three NuGet packages. The sink and the reader do not reference 
 - **Sessions.** A session connects through the factory and writes until the pipe breaks. The pump runs sessions through a `PipeSessionRunner`, which a caller can replace with their own retry policy. The XML docs on that delegate define how a session may end.
 - **Backoff.** The sink adds its own wait after any run in which no event was written. It resets when an event is written, not when a pipe connects.
 - **Disposal.** The queue is drained for up to `drainTimeout`, then the pump is cancelled. The caller's factory and runner may block or ignore cancellation, so disposal must never depend on them returning.
-- **One write per event.** `CoalescingStreamWriter` buffers the formatter's output, because in message mode each write is a separate message.
+- **One write per event.** `FormatterBuffer` gathers the formatter's output, because in message mode each write is a separate message.
 
 ### Reader
 

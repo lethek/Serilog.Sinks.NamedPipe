@@ -44,6 +44,10 @@ internal sealed class LineSplitter(int maxLineLength)
                 _line.Clear();
                 _discarding = !ended;
                 return true;
+            } else if (ended && _line.Length == 0) {
+                //The whole line is here, so it doesn't need gathering first
+                line = chars.Slice(start, length).ToString();
+                return true;
             } else {
 #if NETSTANDARD2_0
                 _line.Append(chars.Slice(start, length).ToArray());

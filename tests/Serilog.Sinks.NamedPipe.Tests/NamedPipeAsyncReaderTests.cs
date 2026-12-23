@@ -299,13 +299,7 @@ public class NamedPipeAsyncReaderTests
         var options = new NamedPipeReaderOptions { MaxLineLength = 8, OnLineSkipped = skipped.Add };
         var pipeName = GeneratePipeName();
         await using var peer = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
-        var factory = NamedPipeFactories.CreateFactory(
-            () => new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous),
-            async (client, cancellationToken) => {
-                await client.ConnectAsync(cancellationToken);
-                client.ReadMode = PipeTransmissionMode.Message;
-            }
-        );
+        var factory = NamedPipeFactories.DefaultMessageClientFactory(pipeName);
         await using var lines = NamedPipeAsyncReader
             .ReadAllLinesAsync(factory, null, options, TestCancellationToken)
             .GetAsyncEnumerator(TestCancellationToken);
@@ -333,13 +327,7 @@ public class NamedPipeAsyncReaderTests
         var options = new NamedPipeReaderOptions { OnLineSkipped = skipped.Add };
         var pipeName = GeneratePipeName();
         await using var peer = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
-        var factory = NamedPipeFactories.CreateFactory(
-            () => new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous),
-            async (client, cancellationToken) => {
-                await client.ConnectAsync(cancellationToken);
-                client.ReadMode = PipeTransmissionMode.Message;
-            }
-        );
+        var factory = NamedPipeFactories.DefaultMessageClientFactory(pipeName);
         await using var lines = NamedPipeAsyncReader
             .ReadAllLinesAsync(factory, StrictUtf8, options, TestCancellationToken)
             .GetAsyncEnumerator(TestCancellationToken);
@@ -516,16 +504,6 @@ public class NamedPipeAsyncReaderTests
 
         await reading;
         return lines;
-    }
-
-
-    private static async Task<NamedPipeClientStream> ConnectClientAsync(NamedPipeServerStream server, string pipeName)
-    {
-        var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        var accepting = server.WaitForConnectionAsync(TestCancellationToken);
-        await client.ConnectAsync(TestCancellationToken);
-        await accepting;
-        return client;
     }
 
 

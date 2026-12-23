@@ -25,10 +25,16 @@ internal static class TestSupport
 
 
     public static string Render(string clef)
+        => LogEventReader.ReadFromString(clef).RenderMessage();
+
+
+    public static async Task<NamedPipeClientStream> ConnectClientAsync(NamedPipeServerStream server, string pipeName)
     {
-        using var text = new StringReader(clef);
-        Assert.True(new LogEventReader(text).TryRead(out var logEvent));
-        return logEvent!.RenderMessage();
+        var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var accepting = server.WaitForConnectionAsync(TestCancellationToken);
+        await client.ConnectAsync(TestCancellationToken);
+        await accepting;
+        return client;
     }
 
 

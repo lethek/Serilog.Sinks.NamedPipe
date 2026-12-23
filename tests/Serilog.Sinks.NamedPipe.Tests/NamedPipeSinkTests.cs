@@ -355,11 +355,7 @@ public class NamedPipeSinkTests
         var clock = new ControlledTimeProvider();
         await using var sink = new NamedPipeSink(FailingFactory, null, null, 100, timeProvider: clock);
 
-        foreach (var milliseconds in new[] { 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 30000, 30000 }) {
-            var wait = await clock.NextWaitAsync();
-            Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), wait.Duration);
-            wait.Complete();
-        }
+        await CompleteWaitsAsync(clock, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 30000, 30000);
     }
 
 
@@ -390,11 +386,7 @@ public class NamedPipeSinkTests
         await using var sink = new NamedPipeSink(ConnectedPipes.DroppedByPeerAsync, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         sink.Emit(CreateEvent("never delivered"));
 
-        foreach (var milliseconds in new[] { 100, 200, 400 }) {
-            var wait = await clock.NextWaitAsync();
-            Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), wait.Duration);
-            wait.Complete();
-        }
+        await CompleteWaitsAsync(clock, 100, 200, 400);
     }
 
 
@@ -410,11 +402,7 @@ public class NamedPipeSinkTests
         //No drain time limit, because an event stays queued and this clock only advances when told to
         await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
 
-        foreach (var milliseconds in new[] { 100, 200 }) {
-            var wait = await clock.NextWaitAsync();
-            Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), wait.Duration);
-            wait.Complete();
-        }
+        await CompleteWaitsAsync(clock, 100, 200);
         sink.Emit(CreateEvent("delivered"));
         Assert.Equal("delivered", await pipes.ReadEventAsync());
 
@@ -424,6 +412,17 @@ public class NamedPipeSinkTests
 
         Assert.Equal(TimeSpan.FromMilliseconds(100), (await clock.NextWaitAsync()).Duration);
         Assert.Equal(4, calls);
+    }
+
+
+    /// <summary>Checks how long each of the next waits is, then ends it.</summary>
+    private static async Task CompleteWaitsAsync(ControlledTimeProvider clock, params int[] milliseconds)
+    {
+        foreach (var expected in milliseconds) {
+            var wait = await clock.NextWaitAsync();
+            Assert.Equal(TimeSpan.FromMilliseconds(expected), wait.Duration);
+            wait.Complete();
+        }
     }
 
 
@@ -446,7 +445,7 @@ public class NamedPipeSinkTests
             return new ValueTask<PipeStream>(pipes.SinkEnd);
         };
         //No drain time limit, so that a failed assertion does not leave disposal waiting for this clock
-        await using var sink = new NamedPipeSink(factory, null, new FailingFormatter(), 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
+        await using var sink = new NamedPipeSink(factory, null, new FlushingFormatter(), 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         var failures = new List<(string Message, Exception Exception)>();
         sink.OnWriteFailure += (_, logEvent, ex) => failures.Add((logEvent.MessageTemplate.Text, ex));
 
@@ -498,23 +497,6 @@ public class NamedPipeSinkTests
 
 
     [Fact(Timeout = GuardMilliseconds)]
-    public async Task WhenTheFormatterFlushesBeforeFailing_ShouldWriteNoneOfTheEvent()
-    {
-        using var pipes = await ConnectedPipes.CreateAsync();
-        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, new FlushingFormatter(), 100);
-
-        sink.Emit(CreateEvent("before"));
-        sink.Emit(CreateEvent("unformattable"));
-        sink.Emit(CreateEvent("after"));
-
-        Assert.Equal("before", Render(await pipes.ReadLineAsync()));
-        var next = await pipes.ReadLineAsync();
-        Assert.DoesNotContain("partial", next);
-        Assert.Equal("after", Render(next));
-    }
-
-
-    [Fact(Timeout = GuardMilliseconds)]
     public async Task WhenTheFormatterFlushesAndThePipeIsBroken_ShouldWriteTheEventToTheNextPipe()
     {
         using var pipes = await ConnectedPipes.CreateAsync();
@@ -522,15 +504,8 @@ public class NamedPipeSinkTests
         PipeStreamFactory factory = cancellationToken => ++calls == 1
             ? ConnectedPipes.DroppedByPeerAsync(cancellationToken)
             : new ValueTask<PipeStream>(pipes.SinkEnd);
-        PipeSessionRunner runner = async (session, cancellationToken) => {
-            try {
-                await session(cancellationToken);
-            } catch (IOException) {
-                await session(cancellationToken);
-            }
-        };
         //No drain time limit, so that a failed assertion does not leave disposal waiting
-        await using var sink = new NamedPipeSink(factory, null, new FlushingFormatter(), 100, runner, drainTimeout: TimeSpan.Zero);
+        await using var sink = new NamedPipeSink(factory, null, new FlushingFormatter(), 100, RetryingOnce(), drainTimeout: TimeSpan.Zero);
 
         sink.Emit(CreateEvent("delivered"));
 
@@ -551,15 +526,7 @@ public class NamedPipeSinkTests
             ? throw new IOException("No pipe")
             : new ValueTask<PipeStream>(pipes.SinkEnd);
         Exception? firstFailure = null;
-        PipeSessionRunner runner = async (session, cancellationToken) => {
-            try {
-                await session(cancellationToken);
-            } catch (IOException ex) {
-                firstFailure = ex;
-                await session(cancellationToken);
-            }
-        };
-        await using var sink = new NamedPipeSink(factory, null, null, 100, runner);
+        await using var sink = new NamedPipeSink(factory, null, null, 100, RetryingOnce(ex => firstFailure = ex));
 
         sink.Emit(CreateEvent("delivered"));
 
@@ -577,15 +544,7 @@ public class NamedPipeSinkTests
             ? ConnectedPipes.DroppedByPeerAsync(cancellationToken)
             : new ValueTask<PipeStream>(pipes.SinkEnd);
         Exception? firstFailure = null;
-        PipeSessionRunner runner = async (session, cancellationToken) => {
-            try {
-                await session(cancellationToken);
-            } catch (IOException ex) {
-                firstFailure = ex;
-                await session(cancellationToken);
-            }
-        };
-        await using var sink = new NamedPipeSink(factory, null, null, 100, runner);
+        await using var sink = new NamedPipeSink(factory, null, null, 100, RetryingOnce(ex => firstFailure = ex));
 
         sink.Emit(CreateEvent("delivered"));
 
@@ -653,10 +612,6 @@ public class NamedPipeSinkTests
     public async Task Session_WhenAnotherIsRunning_ShouldThrowInvalidOperation()
     {
         var overlapping = new TaskCompletionSource<Exception>();
-        PipeStreamFactory factory = async cancellationToken => {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new IOException("Unreachable");
-        };
         PipeSessionRunner runner = async (session, cancellationToken) => {
             var first = session(cancellationToken);
             try {
@@ -666,7 +621,7 @@ public class NamedPipeSinkTests
             }
             await first;
         };
-        await using var sink = new NamedPipeSink(factory, null, null, 100, runner);
+        await using var sink = new NamedPipeSink(WaitForeverAsync, null, null, 100, runner);
 
         Assert.IsType<InvalidOperationException>(await overlapping.Task.WaitAsync(TestCancellationToken));
     }
@@ -686,12 +641,20 @@ public class NamedPipeSinkTests
         };
         await using var sink = new NamedPipeSink(_ => throw new IOException("Unused"), null, null, 100, runner, clock);
 
-        foreach (var milliseconds in new[] { 100, 200, 400 }) {
-            var wait = await clock.NextWaitAsync();
-            Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), wait.Duration);
-            wait.Complete();
-        }
+        await CompleteWaitsAsync(clock, 100, 200, 400);
     }
+
+
+    /// <summary>A runner which runs the session again if it fails with an <see cref="IOException"/>.</summary>
+    private static PipeSessionRunner RetryingOnce(Action<IOException>? onFailure = null)
+        => async (session, cancellationToken) => {
+            try {
+                await session(cancellationToken);
+            } catch (IOException ex) {
+                onFailure?.Invoke(ex);
+                await session(cancellationToken);
+            }
+        };
 
 
     private static PipeSessionRunner Recording(TaskCompletionSource<Exception?> outcome, CancellationToken? token = null)
@@ -860,7 +823,7 @@ public class NamedPipeSinkTests
     public async Task Dispose_WhenEveryAttemptFails_ShouldSkipOnlyOneOfTheSinksWaits()
     {
         var clock = new ControlledTimeProvider();
-        var sink = new NamedPipeSink(_ => throw new IOException("No pipe"), null, null, 100, timeProvider: clock);
+        var sink = new NamedPipeSink(FailingFactory, null, null, 100, timeProvider: clock);
         await clock.NextWaitAsync();
 
         sink.Emit(CreateEvent("undeliverable"));
@@ -1010,7 +973,7 @@ public class NamedPipeSinkTests
     public async Task Dispose_DuringTheSinksOwnWait_ShouldComplete()
     {
         var clock = new ControlledTimeProvider();
-        var sink = new NamedPipeSink(_ => throw new IOException("No pipe"), null, null, 100, timeProvider: clock);
+        var sink = new NamedPipeSink(FailingFactory, null, null, 100, timeProvider: clock);
         await clock.NextWaitAsync();
 
         await sink.DisposeAsync();

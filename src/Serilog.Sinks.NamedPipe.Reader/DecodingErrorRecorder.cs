@@ -16,10 +16,10 @@ internal sealed class DecodingErrorRecorder : DecoderFallback
 
 
     public void Record(byte[] bytesUnknown, int index)
-        => _error = new DecoderFallbackException("The bytes are not valid in the encoding.", bytesUnknown, index);
+        => _error ??= new DecoderFallbackException("The bytes are not valid in the encoding.", bytesUnknown, index);
 
 
-    /// <summary>Returns the error recorded since the last call, or <see langword="null"/> if there is none.</summary>
+    /// <summary>Returns the first error recorded since the last call, or <see langword="null"/> if there is none.</summary>
     public DecoderFallbackException? Take()
     {
         var error = _error;
