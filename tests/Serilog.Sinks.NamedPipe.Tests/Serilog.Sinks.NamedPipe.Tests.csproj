@@ -20,7 +20,7 @@
 
     <ItemGroup>
         <PackageReference Include="Hypothesist" Version="3.0.97"/>
-        <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="10.0.2" />
+        <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="11.0.1" />
         <PackageReference Include="Serilog" Version="4.3.0" />
         <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0"/>
         <PackageReference Include="Serilog.Formatting.Compact.Reader" Version="4.0.0"/>
