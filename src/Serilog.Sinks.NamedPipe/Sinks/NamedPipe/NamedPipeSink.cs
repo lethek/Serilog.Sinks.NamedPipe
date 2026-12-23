@@ -231,7 +231,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                 throw new OperationCanceledException("The sink was disposed.", ex, _sinkToken);
             }
             if (LogChannel.Reader.Completion.IsCompleted) {
-                //Disposing, and everything queued has been written, so there is nothing left to run sessions for
+                //Disposing, and everything queued has been written, so no more sessions are needed
                 try {
                     SinkCancellation.Cancel();
                 } catch (ObjectDisposedException) {

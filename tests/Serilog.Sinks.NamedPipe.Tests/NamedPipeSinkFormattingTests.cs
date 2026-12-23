@@ -1,9 +1,5 @@
 using System.IO.Pipes;
 
-using Serilog.Events;
-using Serilog.Formatting;
-using Serilog.Formatting.Compact;
-
 using static Serilog.Sinks.NamedPipe.Tests.SinkTestSupport;
 
 
@@ -38,21 +34,5 @@ public class NamedPipeSinkFormattingTests
         Assert.Equal("unformattable", failure.Message);
         Assert.IsType<FormatException>(failure.Exception);
         Assert.Equal(1, calls);
-    }
-
-
-    private sealed class FailingFormatter : ITextFormatter
-    {
-        public void Format(LogEvent logEvent, TextWriter output)
-        {
-            if (logEvent.MessageTemplate.Text == "unformattable") {
-                output.Write("partial");
-                throw new FormatException("Cannot format");
-            }
-            _inner.Format(logEvent, output);
-        }
-
-
-        private readonly CompactJsonFormatter _inner = new();
     }
 }

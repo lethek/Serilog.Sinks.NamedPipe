@@ -38,7 +38,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
-    /// and the sink waits between runs that write nothing.</param>
+    /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
     /// are rejected.</param>
@@ -84,7 +84,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
-    /// and the sink waits between runs that write nothing.</param>
+    /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
     /// are rejected.</param>
@@ -132,7 +132,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// until room is made in the queue. The default is 10000. Set this to 0 for an unbounded queue.</param>
     /// <param name="sessionRunner">Decides how the sink retries, by running its sessions. See <see cref="PipeSessionRunner"/>
     /// for the session contract. A session is long-lived, so don't put a timeout around it. By default each run is one session,
-    /// and the sink waits between runs that write nothing.</param>
+    /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
     /// are rejected.</param>
