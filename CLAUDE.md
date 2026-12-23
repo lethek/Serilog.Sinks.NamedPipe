@@ -45,7 +45,7 @@ The libraries target .NET Standard 2.0 upwards and the tests only run on .NET 8 
 - Every type goes in its own file. Generic and non-generic forms of the same delegate share one.
 - Tests go in a class and file named after the class under test plus `Tests`, such as `NamedPipeSinkTests`. Group related tests with `#region`.
 - Tests must not rely on real time unless there is no way around it. A real timeout is only a guard that fails a hung test. The sink takes a `TimeProvider` through its internal constructor, and tests pass `ControlledTimeProvider`.
-- TUnit runs tests in parallel. Each test class has `[NotInParallel]`, keyed by its own name so its tests run one at a time. The reader tests have no key because they must run alone. Await every TUnit assertion.
+- TUnit runs tests in parallel. Each test class has `[NotInParallel]`, keyed by its own name so its tests run one at a time. The reader tests have no key because they must run alone. Await every `Assert.That` and `Assert....Async` call.
 - Tests use real named pipes. Message mode only works on Windows, so mark those tests `[RunOn(OS.Windows)]`. In CI they run in the Windows job and are skipped in the Ubuntu one.
 - Record user-visible changes in `CHANGELOG.md` under `## Unreleased`.
 
