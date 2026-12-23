@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+---
+
+## 4.0.0 - 2026-12-24
+
 ### Breaking Changes
 
 * The sink now waits between failed connection attempts instead of retrying immediately: 100 ms at first, doubling up to 30 seconds, and reset once an event is written.
@@ -13,6 +17,7 @@
 
 ### Features
 
+* Symbol packages (`.snupkg`) are now published for all three packages.
 * The published assemblies now carry the release's assembly and file versions instead of `1.0.0.0`.
 * Added the `PipeSessionRunner` delegate, passed as `sessionRunner`, for supplying your own retry policy (such as a Polly `ResiliencePipeline`).
 * Added a dependency on `Microsoft.Bcl.TimeProvider` for targets older than .NET 8.
