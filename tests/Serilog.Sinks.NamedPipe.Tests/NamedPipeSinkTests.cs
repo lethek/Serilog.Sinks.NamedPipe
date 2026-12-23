@@ -700,9 +700,15 @@ public class NamedPipeSinkTests
         var clock = new ControlledTimeProvider();
         using var pipes = await ConnectedPipes.CreateAsync();
         var calls = 0;
-        PipeStreamFactory factory = _ => ++calls == 1
-            ? throw new IOException("No pipe")
-            : new ValueTask<PipeStream>(pipes.SinkEnd);
+        //The pump starts in the constructor, so the first connection must not fail until the handler is in place
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PipeStreamFactory factory = async cancellationToken => {
+            if (++calls == 1) {
+                await subscribed.Task.WaitAsync(cancellationToken);
+                throw new IOException("No pipe");
+            }
+            return pipes.SinkEnd;
+        };
         var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Debugging.SelfLog.Enable(message => {
             if (message.Contains("pump error handler failed")) {
@@ -711,6 +717,7 @@ public class NamedPipeSinkTests
         });
         await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         sink.OnMessagePumpError += (_, _) => throw new InvalidOperationException("The pump error handler failed");
+        subscribed.SetResult();
 
         sink.Emit(CreateEvent("delivered"));
         await logged.Task.WaitAsync(TestCancellationToken);
