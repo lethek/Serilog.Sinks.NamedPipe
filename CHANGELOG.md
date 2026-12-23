@@ -13,6 +13,7 @@
 
 ### Features
 
+* The published assemblies now carry the release's assembly and file versions instead of `1.0.0.0`.
 * Added the `PipeSessionRunner` delegate, passed as `sessionRunner`, for supplying your own retry policy (such as a Polly `ResiliencePipeline`).
 * Added a dependency on `Microsoft.Bcl.TimeProvider` for targets older than .NET 8.
 * Added the `drainTimeout` parameter, which limits how long disposing the sink keeps sending queued events. The default is 2 seconds.

@@ -1,7 +1,13 @@
-assembly-versioning-scheme: MajorMinorPatch
-mode: ContinuousDeployment
-branches:
-  master:
-    regex: ^main$|^master$
-ignore:
-  sha: []
+output:
+  assembly-versioning-scheme: MajorMinorPatch
+calculation:
+  # "ContinuousDelivery" is what GitVersion 5 called "ContinuousDeployment": a prerelease that increments per commit
+  mode: ContinuousDelivery
+  branches:
+    # The key must be `main`: an unrecognised key is silently ignored along with its `label`.
+    # Untagged commits on main are prereleases (for example 4.0.0-ci.3), and pushing a v* tag produces the stable release.
+    main:
+      regex: ^main$|^master$
+      label: ci
+  ignore:
+    sha: []

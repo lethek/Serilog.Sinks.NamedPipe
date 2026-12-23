@@ -24,17 +24,6 @@
         <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0"/>
         <PackageReference Include="Serilog.Formatting.Compact.Reader" Version="4.0.0"/>
         <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
-        <PackageReference Update="Microsoft.SourceLink.AzureRepos.Git" Version="10.0.102">
-          <PrivateAssets>all</PrivateAssets>
-          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
-        <PackageReference Update="Microsoft.SourceLink.GitHub" Version="10.0.102">
-          <PrivateAssets>all</PrivateAssets>
-          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
-        <PackageReference Update="NuGetizer" Version="1.4.7" PrivateAssets="all">
-          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
     </ItemGroup>
 
     <ItemGroup>
