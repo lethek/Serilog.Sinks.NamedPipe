@@ -26,9 +26,9 @@
       },
       "Serilog": {
         "type": "Direct",
-        "requested": "[4.3.0, )",
-        "resolved": "4.3.0",
-        "contentHash": "+cDryFR0GRhsGOnZSKwaDzRRl4MupvJ42FhCE4zhQRVanX0Jpg6WuCBk59OVhVDPmab1bB+nRykAnykYELA9qQ=="
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
       },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
@@ -229,9 +229,9 @@
       },
       "Serilog": {
         "type": "Direct",
-        "requested": "[4.3.0, )",
-        "resolved": "4.3.0",
-        "contentHash": "+cDryFR0GRhsGOnZSKwaDzRRl4MupvJ42FhCE4zhQRVanX0Jpg6WuCBk59OVhVDPmab1bB+nRykAnykYELA9qQ=="
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
       },
       "Serilog.Formatting.Compact": {
         "type": "Direct",
