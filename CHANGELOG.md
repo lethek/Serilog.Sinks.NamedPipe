@@ -31,6 +31,9 @@
 * The reader now decodes a character which the pipe closed partway through, giving the replacement character or an `InvalidEncoding` report, instead of returning the cut-off line as if it were whole.
 * Fixed the sink raising `OnQueueSuccess` for an event which a full queue dropped. It now raises `OnQueueFailure`.
 * Disposing the sink from one of its own event handlers returns at once, and the queued events are still sent.
+* Fixed an exception from an `OnWriteSuccess`, `OnWriteFailure`, `OnPipeBroken` or `OnPipeDisconnected` handler closing a healthy pipe or changing what the sink reports. It is now logged to `SelfLog`.
+* Fixed an exception from an `OnMessagePumpError` handler stopping the sink for good.
+* An exception from an `OnMessagePumpStopped` handler is now logged to `SelfLog` instead of being lost.
 * Fixed the sink retrying in a tight loop while it could not connect.
 * Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
 * Fixed an event that the `Encoding` cannot encode being retried forever. It is now dropped and reported in the same way.
