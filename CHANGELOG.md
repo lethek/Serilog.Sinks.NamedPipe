@@ -14,9 +14,16 @@
 
 * Added the `PipeSessionRunner` delegate, passed as `sessionRunner`, for supplying your own retry policy (such as a Polly `ResiliencePipeline`).
 * Added a dependency on `Microsoft.Bcl.TimeProvider` for targets older than .NET 8.
+* Added `NamedPipeReaderOptions` to Serilog.Sinks.NamedPipe.Reader, with new `NamedPipeAsyncReader` constructor and static method overloads which accept it.
+* `NamedPipeReaderOptions.MaxLineLength` limits the decoded characters in a line or message. The default is 1,048,576, and it also applies when no options are given.
+* `NamedPipeReaderOptions.OnLineSkipped` is called for each skipped line or message, with the reason (`TooLong` or `NotLogEvent`). `NotLogEvent` includes the text and the parsing error.
+* Added `NamedPipeAsyncReader.ReadAllLinesAsync` and `ReadAllLogEventsAsync` static overloads which take a connected `PipeStream` and read it until it closes. The caller keeps ownership of the pipe.
 
 ### Bug Fixes
 
+* The reader no longer blocks a thread while waiting for data in byte mode, and cancelling an idle read now works.
+* The reader no longer holds a line or message of any length in memory. Longer ones than the limit are skipped.
+* `ReadAllLogEventsAsync` now skips a line which is not a log event instead of throwing and ending the enumeration.
 * Fixed the sink retrying in a tight loop while it could not connect.
 * Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
 * Fixed the sink stopping for good when the `PipeStreamFactory` threw an `OperationCanceledException`, such as for a connect timeout.
