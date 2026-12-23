@@ -4,19 +4,20 @@ using System.Text;
 using Serilog.Events;
 using Serilog.Sinks.NamedPipe.Reader;
 
+using TUnit.Assertions.Enums;
+
 using static Serilog.Sinks.NamedPipe.Tests.TestSupport;
 
 
 namespace Serilog.Sinks.NamedPipe.Tests;
 
 //The memory test measures the whole process's heap, so these tests must run alone
-[CollectionDefinition(nameof(NamedPipeAsyncReaderTests), DisableParallelization = true)]
-[Collection(nameof(NamedPipeAsyncReaderTests))]
+[NotInParallel]
 public class NamedPipeAsyncReaderTests
 {
     #region Log events
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLogEvents_AfterAMalformedLine_ShouldReadTheNextEvent()
     {
         var pipeName = GeneratePipeName();
@@ -29,12 +30,12 @@ public class NamedPipeAsyncReaderTests
         await peer.WaitForConnectionAsync(TestCancellationToken);
         await WriteAsync(peer, "this is not a log event\n" + Clef("after"));
 
-        Assert.True(await next);
-        Assert.Equal("after", events.Current.RenderMessage());
+        await Assert.That(await next).IsTrue();
+        await Assert.That(events.Current.RenderMessage()).IsEqualTo("after");
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLogEvents_ShouldReportAMalformedLineWithItsTextAndError()
     {
         var skipped = new List<SkippedLine>();
@@ -49,12 +50,12 @@ public class NamedPipeAsyncReaderTests
         await peer.WaitForConnectionAsync(TestCancellationToken);
         await WriteAsync(peer, "{not json}\n" + Clef("after"));
 
-        Assert.True(await next);
-        Assert.Equal("after", events.Current.RenderMessage());
-        var line = Assert.Single(skipped);
-        Assert.Equal(SkippedLineReason.NotLogEvent, line.Reason);
-        Assert.Equal("{not json}", line.Text);
-        Assert.NotNull(line.Exception);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(events.Current.RenderMessage()).IsEqualTo("after");
+        var line = await Assert.That(skipped).HasSingleItem();
+        await Assert.That(line.Reason).IsEqualTo(SkippedLineReason.NotLogEvent);
+        await Assert.That(line.Text).IsEqualTo("{not json}");
+        await Assert.That(line.Exception).IsNotNull();
     }
 
     #endregion
@@ -62,26 +63,22 @@ public class NamedPipeAsyncReaderTests
 
     #region Lines
 
-    [Theory(Timeout = HungTestTimeout)]
-    [InlineData("\n")]
-    [InlineData("\r")]
-    [InlineData("\r\n")]
+    [Test, Timeout(HungTestTimeout)]
+    [Arguments("\n")]
+    [Arguments("\r")]
+    [Arguments("\r\n")]
     public async Task ReadAllLines_ShouldSplitOnEachKindOfLineEnding(string ending)
-        => Assert.Equal(
-            ["one", "", "two", "last"],
-            await ReadLinesAsync(Encoding.UTF8.GetBytes($"one{ending}{ending}two{ending}last"))
-        );
+        => await Assert.That(await ReadLinesAsync(Encoding.UTF8.GetBytes($"one{ending}{ending}two{ending}last")))
+            .IsEquivalentTo(["one", "", "two", "last"], CollectionOrdering.Matching);
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WithEncodingThatHasAPreamble_ShouldNotReturnThePreamble()
-        => Assert.Equal(
-            ["héllo"],
-            await ReadLinesAsync([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("héllo\n")], Encoding.UTF8)
-        );
+        => await Assert.That(await ReadLinesAsync([.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("héllo\n")], Encoding.UTF8))
+            .IsEquivalentTo(["héllo"], CollectionOrdering.Matching);
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WhenWritesSplitCharactersAndLineEndings_ShouldReassembleThem()
     {
         var pipeName = GeneratePipeName();
@@ -96,18 +93,18 @@ public class NamedPipeAsyncReaderTests
         //"é" is split between the first two writes, and "\r\n" between the last two
         var bytes = Encoding.UTF8.GetBytes("a\nhé\r\nb\n");
         await peer.WriteAsync(bytes.AsMemory(0, 4), TestCancellationToken);
-        Assert.True(await next);
-        Assert.Equal("a", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("a");
 
         next = lines.MoveNextAsync();
         await peer.WriteAsync(bytes.AsMemory(4, 2), TestCancellationToken);
-        Assert.True(await next);
-        Assert.Equal("hé", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("hé");
 
         next = lines.MoveNextAsync();
         await peer.WriteAsync(bytes.AsMemory(6), TestCancellationToken);
-        Assert.True(await next);
-        Assert.Equal("b", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("b");
     }
 
     #endregion
@@ -115,7 +112,7 @@ public class NamedPipeAsyncReaderTests
 
     #region Skipping lines
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_ShouldSkipOnlyLinesOverTheLimitAndReportThemWithoutTheirText()
     {
         var skipped = new List<SkippedLine>();
@@ -124,17 +121,17 @@ public class NamedPipeAsyncReaderTests
         //Eight characters of two bytes each are within the limit, which counts characters
         var lines = await ReadLinesAsync(Encoding.UTF8.GetBytes("éééééééé\n123456789\r\nnot json\n123456789"), options: options);
 
-        Assert.Equal(["éééééééé", "not json"], lines);
-        Assert.Equal(2, skipped.Count);
-        Assert.All(skipped, x => {
-            Assert.Equal(SkippedLineReason.TooLong, x.Reason);
-            Assert.Null(x.Text);
-            Assert.Null(x.Exception);
-        });
+        await Assert.That(lines).IsEquivalentTo(["éééééééé", "not json"], CollectionOrdering.Matching);
+        await Assert.That(skipped.Count).IsEqualTo(2);
+        foreach (var x in skipped) {
+            await Assert.That(x.Reason).IsEqualTo(SkippedLineReason.TooLong);
+            await Assert.That(x.Text).IsNull();
+            await Assert.That(x.Exception).IsNull();
+        }
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_ShouldReportALineOverTheLimitBeforeItEnds()
     {
         var reported = new TaskCompletionSource<SkippedLineReason>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -149,15 +146,15 @@ public class NamedPipeAsyncReaderTests
         await peer.WaitForConnectionAsync(TestCancellationToken);
         await WriteAsync(peer, "123456789");
 
-        Assert.Equal(SkippedLineReason.TooLong, await reported.Task.WaitAsync(TestCancellationToken));
+        await Assert.That(await reported.Task.WaitAsync(TestCancellationToken)).IsEqualTo(SkippedLineReason.TooLong);
 
         await WriteAsync(peer, "rest of it\nok\n");
-        Assert.True(await next);
-        Assert.Equal("ok", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("ok");
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WhenTheSkippedLineCallbackThrows_ShouldThrowToTheCaller()
     {
         var options = new NamedPipeReaderOptions {
@@ -165,17 +162,17 @@ public class NamedPipeAsyncReaderTests
             OnLineSkipped = _ => throw new InvalidDataException("disconnect this peer"),
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+        var exception = await Assert.ThrowsExactlyAsync<InvalidDataException>(
             () => ReadLinesAsync(Encoding.UTF8.GetBytes("123456789\n"), options: options)
         );
 
-        Assert.Equal("disconnect this peer", exception.Message);
+        await Assert.That(exception!.Message).IsEqualTo("disconnect this peer");
     }
 
 
-    [Theory(Timeout = HungTestTimeout)]
-    [InlineData("\n", "")]
-    [InlineData("the rest", " of the line\n")]
+    [Test, Timeout(HungTestTimeout)]
+    [Arguments("\n", "")]
+    [Arguments("the rest", " of the line\n")]
     public async Task ReadAllLines_WithBytesThatAStrictEncodingRejects_ShouldReportThemAndReadTheNextLine(string afterInvalidByte, string beforeNextLine)
     {
         var reported = new TaskCompletionSource<SkippedLine>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -189,27 +186,27 @@ public class NamedPipeAsyncReaderTests
         var next = lines.MoveNextAsync();
         await peer.WaitForConnectionAsync(TestCancellationToken);
         await WriteAsync(peer, "first\n");
-        Assert.True(await next);
-        Assert.Equal("first", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("first");
 
         next = lines.MoveNextAsync();
         byte[] invalid = [0xFF, .. Encoding.UTF8.GetBytes(afterInvalidByte)];
         await peer.WriteAsync(invalid, TestCancellationToken);
         var skipped = await reported.Task.WaitAsync(TestCancellationToken);
-        Assert.Equal(SkippedLineReason.InvalidEncoding, skipped.Reason);
-        Assert.Null(skipped.Text);
-        Assert.IsType<DecoderFallbackException>(skipped.Exception);
+        await Assert.That(skipped.Reason).IsEqualTo(SkippedLineReason.InvalidEncoding);
+        await Assert.That(skipped.Text).IsNull();
+        await Assert.That(skipped.Exception).IsTypeOf<DecoderFallbackException>();
 
         await WriteAsync(peer, beforeNextLine + "ok\n");
-        Assert.True(await next);
-        Assert.Equal("ok", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("ok");
     }
 
 
-    [Theory(Timeout = HungTestTimeout)]
-    [InlineData("\n")]
-    [InlineData("\r")]
-    [InlineData("\r\n")]
+    [Test, Timeout(HungTestTimeout)]
+    [Arguments("\n")]
+    [Arguments("\r")]
+    [Arguments("\r\n")]
     public async Task ReadAllLines_WithBytesThatAStrictEncodingRejects_ShouldSkipOnlyTheLineTheyAreIn(string ending)
     {
         var skipped = new List<SkippedLineReason>();
@@ -218,12 +215,12 @@ public class NamedPipeAsyncReaderTests
 
         var lines = await ReadLinesAsync(bytes, StrictUtf8, options);
 
-        Assert.Equal(["ok0", "ok1", "ok2"], lines);
-        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+        await Assert.That(lines).IsEquivalentTo(["ok0", "ok1", "ok2"], CollectionOrdering.Matching);
+        await Assert.That(skipped).IsEquivalentTo([SkippedLineReason.InvalidEncoding], CollectionOrdering.Matching);
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WithBytesThatAStrictMultiByteEncodingRejects_ShouldStayAlignedWithTheLinesAfterThem()
     {
         var encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
@@ -234,23 +231,23 @@ public class NamedPipeAsyncReaderTests
 
         var lines = await ReadLinesAsync(bytes, encoding, options);
 
-        Assert.Equal(["ok0", "ok1", "ok2"], lines);
-        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+        await Assert.That(lines).IsEquivalentTo(["ok0", "ok1", "ok2"], CollectionOrdering.Matching);
+        await Assert.That(skipped).IsEquivalentTo([SkippedLineReason.InvalidEncoding], CollectionOrdering.Matching);
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WhenThePipeClosesPartwayThroughACharacter_ShouldMarkTheCutOffCharacter()
     {
         byte[] bytes = [.. Encoding.UTF8.GetBytes("ok\nabc"), 0xE2];
 
         var lines = await ReadLinesAsync(bytes);
 
-        Assert.Equal(["ok", "abc�"], lines);
+        await Assert.That(lines).IsEquivalentTo(["ok", "abc�"], CollectionOrdering.Matching);
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WhenThePipeClosesPartwayThroughACharacterAStrictEncodingRejects_ShouldSkipTheCutOffLine()
     {
         var skipped = new List<SkippedLineReason>();
@@ -259,12 +256,12 @@ public class NamedPipeAsyncReaderTests
 
         var lines = await ReadLinesAsync(bytes, StrictUtf8, options);
 
-        Assert.Equal(["ok"], lines);
-        Assert.Equal([SkippedLineReason.InvalidEncoding], skipped);
+        await Assert.That(lines).IsEquivalentTo(["ok"], CollectionOrdering.Matching);
+        await Assert.That(skipped).IsEquivalentTo([SkippedLineReason.InvalidEncoding], CollectionOrdering.Matching);
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLogEvents_WithBytesThatAStrictEncodingRejects_ShouldReadTheNextEvent()
     {
         var reported = new TaskCompletionSource<SkippedLineReason>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -278,11 +275,11 @@ public class NamedPipeAsyncReaderTests
         var next = events.MoveNextAsync();
         await peer.WaitForConnectionAsync(TestCancellationToken);
         await peer.WriteAsync(new byte[] { 0xFF, (byte)'\n' }, TestCancellationToken);
-        Assert.Equal(SkippedLineReason.InvalidEncoding, await reported.Task.WaitAsync(TestCancellationToken));
+        await Assert.That(await reported.Task.WaitAsync(TestCancellationToken)).IsEqualTo(SkippedLineReason.InvalidEncoding);
 
         await WriteAsync(peer, Clef("after"));
-        Assert.True(await next);
-        Assert.Equal("after", events.Current.RenderMessage());
+        await Assert.That(await next).IsTrue();
+        await Assert.That(events.Current.RenderMessage()).IsEqualTo("after");
     }
 
     #endregion
@@ -291,8 +288,8 @@ public class NamedPipeAsyncReaderTests
     #region Message mode
 
 #pragma warning disable CA1416
-    [Fact(Timeout = HungTestTimeout)]
-    [SupportedOS(SupportedOS.Windows)]
+    [Test, Timeout(HungTestTimeout)]
+    [RunOn(OS.Windows)]
     public async Task ReadAllLines_InMessageMode_ShouldSkipAMessageOverTheLimitAndReadTheNext()
     {
         var skipped = new List<SkippedLine>();
@@ -312,15 +309,16 @@ public class NamedPipeAsyncReaderTests
             await WriteAsync(peer, "ok");
         }, TestCancellationToken);
 
-        Assert.True(await next);
-        Assert.Equal("ok", lines.Current);
-        Assert.Equal(SkippedLineReason.TooLong, Assert.Single(skipped).Reason);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("ok");
+        var skippedLine = await Assert.That(skipped).HasSingleItem();
+        await Assert.That(skippedLine.Reason).IsEqualTo(SkippedLineReason.TooLong);
         await writing;
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
-    [SupportedOS(SupportedOS.Windows)]
+    [Test, Timeout(HungTestTimeout)]
+    [RunOn(OS.Windows)]
     public async Task ReadAllLines_InMessageMode_ShouldSkipAMessageThatAStrictEncodingRejectsAndReadTheNext()
     {
         var skipped = new List<SkippedLine>();
@@ -337,9 +335,10 @@ public class NamedPipeAsyncReaderTests
         await peer.WriteAsync(new byte[] { (byte)'a', 0xFF, (byte)'b' }, TestCancellationToken);
         await WriteAsync(peer, "ok");
 
-        Assert.True(await next);
-        Assert.Equal("ok", lines.Current);
-        Assert.Equal(SkippedLineReason.InvalidEncoding, Assert.Single(skipped).Reason);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(lines.Current).IsEqualTo("ok");
+        var skippedLine = await Assert.That(skipped).HasSingleItem();
+        await Assert.That(skippedLine.Reason).IsEqualTo(SkippedLineReason.InvalidEncoding);
     }
 #pragma warning restore CA1416
 
@@ -348,7 +347,7 @@ public class NamedPipeAsyncReaderTests
 
     #region Single connected pipe
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_FromAConnectedPipe_ShouldEndWhenItClosesAndLeaveThePipeToTheCaller()
     {
         var pipeName = GeneratePipeName();
@@ -365,13 +364,13 @@ public class NamedPipeAsyncReaderTests
                 lines.Add(line);
             }
 
-            Assert.Equal([message, "unfinished"], lines);
+            await Assert.That(lines).IsEquivalentTo([message, "unfinished"], CollectionOrdering.Matching);
             server.Disconnect();
         }
     }
 
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLogEvents_FromAConnectedPipe_ShouldSkipBadLinesAndEndWhenItCloses()
     {
         var skipped = new List<SkippedLineReason>();
@@ -393,8 +392,8 @@ public class NamedPipeAsyncReaderTests
             messages.Add(logEvent.RenderMessage());
         }
 
-        Assert.Equal(["hello"], messages);
-        Assert.Equal([SkippedLineReason.NotLogEvent, SkippedLineReason.TooLong], skipped);
+        await Assert.That(messages).IsEquivalentTo(["hello"], CollectionOrdering.Matching);
+        await Assert.That(skipped).IsEquivalentTo([SkippedLineReason.NotLogEvent, SkippedLineReason.TooLong], CollectionOrdering.Matching);
     }
 
     #endregion
@@ -402,7 +401,7 @@ public class NamedPipeAsyncReaderTests
 
     #region Cancellation
 
-    [Fact(Timeout = HungTestTimeout)]
+    [Test, Timeout(HungTestTimeout)]
     public async Task ReadAllLines_WhenCancellingAnIdleRead_ShouldNotHaveHeldTheCallingThread()
     {
         var token = TestCancellationToken;
@@ -417,15 +416,15 @@ public class NamedPipeAsyncReaderTests
         var next = lines.MoveNextAsync();
         await peer.WaitForConnectionAsync(token);
         await peer.WriteAsync("first\n"u8.ToArray(), token);
-        Assert.True(await next);
+        await Assert.That(await next).IsTrue();
 
         //The peer is now idle. Requested on another thread so that a blocking read fails the test instead of hanging it
         var request = Task.Factory.StartNew(() => lines.MoveNextAsync().AsTask(), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         var pending = await request.WaitAsync(TimeSpan.FromMilliseconds(BlockedReadGuard), token);
-        Assert.False(pending.IsCompleted);
+        await Assert.That(pending.IsCompleted).IsFalse();
 
         await cancellation.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
         await lines.DisposeAsync();
     }
 
@@ -434,7 +433,7 @@ public class NamedPipeAsyncReaderTests
 
     #region Memory
 
-    [Fact(Timeout = 60_000)]
+    [Test, Timeout(60_000)]
     public async Task ReadAllLines_WithALineFarOverTheLimit_ShouldNotRetainItAndShouldReadTheNextLine()
     {
         var token = TestCancellationToken;
@@ -460,9 +459,9 @@ public class NamedPipeAsyncReaderTests
 
         await peer.WriteAsync("\nnext\n"u8.ToArray(), token);
 
-        Assert.True(await next);
-        Assert.InRange(retained, long.MinValue, 16 * 1024 * 1024);
-        Assert.Equal("next", lines.Current);
+        await Assert.That(await next).IsTrue();
+        await Assert.That(retained).IsBetween(long.MinValue, 16 * 1024 * 1024);
+        await Assert.That(lines.Current).IsEqualTo("next");
     }
 
     #endregion

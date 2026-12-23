@@ -7,6 +7,8 @@
         <Nullable>enable</Nullable>
         <LangVersion>latest</LangVersion>
         <CheckEolTargetFramework>false</CheckEolTargetFramework>
+        <!-- A timeout fails a hung test even when the test takes no cancellation token -->
+        <NoWarn>$(NoWarn);TUnit0015</NoWarn>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
         <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
@@ -19,11 +21,10 @@
     <ItemGroup>
         <PackageReference Include="Hypothesist" Version="3.0.97"/>
         <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="10.0.2" />
-        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1"/>
         <PackageReference Include="Serilog" Version="4.3.0" />
         <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0"/>
         <PackageReference Include="Serilog.Formatting.Compact.Reader" Version="4.0.0"/>
-        <PackageReference Include="xunit.v3.mtp-v2" Version="3.2.2" />
+        <PackageReference Include="TUnit" Version="1.95.10" />
     </ItemGroup>
 
     <ItemGroup>
@@ -32,10 +33,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <Using Include="Xunit"/>
+        <Using Include="TUnit.Core.Enums"/>
     </ItemGroup>
 </Project>
