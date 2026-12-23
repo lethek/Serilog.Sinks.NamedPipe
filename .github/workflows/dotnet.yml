@@ -8,12 +8,18 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
+permissions:
+  contents: read
+  id-token: write
+
 env:
   buildConfiguration: Release
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      NUGET_USER: ${{ secrets.NUGET_USER }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,11 +68,17 @@ jobs:
             ${{ github.workspace }}/artifacts/*.nupkg
             ${{ github.workspace }}/artifacts/*.snupkg
 
-      - name: Push
-        env:
-          NUGET_SOURCE: ${{ secrets.NUGET_SOURCE }}
-        if: ${{ env.NUGET_SOURCE != '' }}
-        uses: lethek/os-specific-run@v1.0.6
+      # Trusted Publishing: exchanges a GitHub OIDC token for an API key that is valid for 1 hour,
+      # so this must run immediately before the push rather than earlier in the job.
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        if: ${{ env.NUGET_USER != '' }}
+        uses: NuGet/login@v1
         with:
-          linux: dotnet nuget push "${{ github.workspace }}/artifacts/*.nupkg" -s ${{ secrets.NUGET_SOURCE }} -k ${{ secrets.NUGET_API_KEY }} --skip-duplicate
-          windows: dotnet nuget push "${{ github.workspace }}\artifacts\*.nupkg" -s ${{ secrets.NUGET_SOURCE }} -k ${{ secrets.NUGET_API_KEY }} --skip-duplicate
+          user: ${{ env.NUGET_USER }}
+
+      - name: Push
+        if: ${{ env.NUGET_USER != '' }}
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "${{ github.workspace }}/artifacts/"*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

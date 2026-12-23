@@ -16,7 +16,7 @@ dotnet test -c Debug --filter-class '*NamedPipeAsyncReaderTests'
 
 - `global.json` selects Microsoft Testing Platform, so use the `--filter-*` options. VSTest's `--filter` does not apply.
 - CI restores in locked mode. After changing a package, run `dotnet restore` and commit the updated `packages.lock.json` files.
-- CI builds, tests and packs on every push to `main`, and pushes the packages if the `NUGET_SOURCE` secret is set. There is no CI for pull requests.
+- CI builds, tests and packs on every push to `main`, and pushes the packages to nuget.org with Trusted Publishing if the `NUGET_USER` secret is set. There is no CI for pull requests.
 
 ## Architecture
 
