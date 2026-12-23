@@ -274,11 +274,13 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                     try {
                         //Write the LogEvent to the CoalescingTextWriter
                         Formatter.Format(logEvent, writer);
+                        //Encoding is the caller's code too, and can reject what was formatted
+                        writer.Encode();
                     } catch (Exception ex) {
                         //This event can never be written, so drop it rather than block the events behind it
                         writer.Discard();
                         LogChannel.Reader.TryRead(out _);
-                        SelfLog.WriteLine($"Failed to format a log event, which has been dropped: {ex}");
+                        SelfLog.WriteLine($"Failed to format or encode a log event, which has been dropped: {ex}");
                         OnWriteFailure?.Invoke(this, logEvent, ex);
                         continue;
                     }

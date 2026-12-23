@@ -28,6 +28,7 @@
 * `ReadAllLogEventsAsync` now skips a line which is not a log event instead of throwing and ending the enumeration.
 * Fixed the sink retrying in a tight loop while it could not connect.
 * Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
+* Fixed an event that the `Encoding` cannot encode being retried forever. It is now dropped and reported in the same way.
 * Fixed the sink stopping for good when the `PipeStreamFactory` threw an `OperationCanceledException`, such as for a connect timeout.
 * Fixed disposing the sink hanging while a write was stalled because the other end of the pipe was not reading.
 * Fixed disposing the sink hanging when a `PipeStreamFactory` or `PipeSessionRunner` ignored its cancellation token or blocked its thread. `DisposeAsync` waits at most one second after the drain time limit for the message pump to stop.

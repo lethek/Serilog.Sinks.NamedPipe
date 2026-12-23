@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text;
 using System.Threading.Channels;
 
 using Hypothesist;
@@ -443,6 +444,36 @@ public class NamedPipeSinkTests
         var failure = Assert.Single(failures);
         Assert.Equal("unformattable", failure.Message);
         Assert.IsType<FormatException>(failure.Exception);
+        Assert.Equal(1, calls);
+    }
+
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenAnEventCannotBeEncoded_ShouldDropAndReportItAndWriteTheNextToTheSamePipe()
+    {
+        var clock = new ControlledTimeProvider();
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var calls = 0;
+        PipeStreamFactory factory = _ => {
+            calls++;
+            return new ValueTask<PipeStream>(pipes.SinkEnd);
+        };
+        //This encoding throws on a lone surrogate instead of replacing it
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        await using var sink = new NamedPipeSink(factory, encoding, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
+        var failures = new List<(string Message, Exception Exception)>();
+        sink.OnWriteFailure += (_, logEvent, ex) => failures.Add((logEvent.MessageTemplate.Text, ex));
+
+        sink.Emit(CreateEvent("before"));
+        sink.Emit(CreateEvent("lone \ud800 surrogate"));
+        sink.Emit(CreateEvent("after"));
+
+        Assert.Equal("before", await pipes.ReadEventAsync());
+        Assert.Equal("after", await pipes.ReadEventAsync());
+        var failure = Assert.Single(failures);
+        Assert.Equal("lone \ud800 surrogate", failure.Message);
+        Assert.IsType<EncoderFallbackException>(failure.Exception);
         Assert.Equal(1, calls);
     }
 

@@ -26,22 +26,35 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 #endif
 
 
-    /// <summary>Throws away any text that has not been flushed.</summary>
+    /// <summary>Throws away anything that has not been flushed.</summary>
     public void Discard()
-        => _buffer.Clear();
+    {
+        _buffer.Clear();
+        _encoded = null;
+    }
+
+
+    /// <summary>Encodes the buffered text ready for the next flush, so that an encoding failure is thrown before any write.</summary>
+    public void Encode()
+    {
+        if (_buffer.Length > 0) {
+            _encoded = Encoding.GetBytes(_buffer.ToString());
+            _buffer.Clear();
+        }
+    }
 
 
     public override void Flush()
     {
-        if (_buffer.Length > 0) {
-            var bytes = Encoding.GetBytes(_buffer.ToString());
+        Encode();
+        if (_encoded is { } bytes) {
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
             stream.Write(bytes.AsSpan());
 #else
             stream.Write(bytes, 0, bytes.Length);
 #endif
             stream.Flush();
-            _buffer.Clear();
+            _encoded = null;
         }
     }
 
@@ -74,18 +87,18 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 
     public async Task FlushAsyncCore(CancellationToken cancellationToken)
     {
-        if (_buffer.Length == 0) {
+        Encode();
+        if (_encoded is not { } bytes) {
             return;
         }
 
-        var bytes = Encoding.GetBytes(_buffer.ToString());
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
         await stream.WriteAsync(bytes.AsMemory(), cancellationToken).ConfigureAwait(false);
 #else
         await stream.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
 #endif
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        _buffer.Clear();
+        _encoded = null;
     }
 
 
@@ -102,4 +115,5 @@ internal sealed class CoalescingStreamWriter(Stream stream, Encoding encoding, b
 
 
     private readonly StringBuilder _buffer = new();
+    private byte[]? _encoded;
 }
