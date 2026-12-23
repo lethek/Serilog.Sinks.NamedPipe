@@ -841,6 +841,39 @@ public class NamedPipeSinkTests
     }
 
 
+    [Theory(Timeout = GuardMilliseconds)]
+    [InlineData("factory")]
+    [InlineData("session runner")]
+    public async Task DisposeAsync_WhenItsTokenIsIgnored_ShouldStillComplete(string ignoring)
+    {
+        var clock = new ControlledTimeProvider();
+        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<PipeStream>();
+        PipeStreamFactory factory = _ => {
+            called.TrySetResult();
+            return new ValueTask<PipeStream>(never.Task);
+        };
+        PipeSessionRunner? runner = ignoring == "session runner"
+            ? (_, _) => {
+                called.TrySetResult();
+                return new ValueTask(never.Task);
+            }
+            : null;
+        var sink = new NamedPipeSink(factory, null, null, 100, runner, clock);
+        await called.Task.WaitAsync(TestCancellationToken);
+        sink.Emit(CreateEvent("undeliverable"));
+
+        var disposing = sink.DisposeAsync().AsTask();
+        //The time limit for sending what is queued, then the one for the message pump to stop
+        (await clock.NextWaitAsync()).Complete();
+        var stopLimit = await clock.NextWaitAsync();
+        Assert.False(disposing.IsCompleted);
+        stopLimit.Complete();
+
+        await disposing.WaitAsync(TestCancellationToken);
+    }
+
+
     [Fact]
     public void Sink_WithANegativeTimeLimit_ShouldBeRejected()
     {

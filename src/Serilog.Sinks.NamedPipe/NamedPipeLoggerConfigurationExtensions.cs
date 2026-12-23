@@ -41,7 +41,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
-    /// are rejected.</param>
+    /// are rejected. Asynchronous disposal then waits up to one more second for the pipe to be released.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeClient(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -87,7 +87,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
-    /// are rejected.</param>
+    /// are rejected. Asynchronous disposal then waits up to one more second for the pipe to be released.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipeServer(
         this LoggerSinkConfiguration sinkConfiguration,
@@ -135,7 +135,7 @@ public static class NamedPipeLoggerConfigurationExtensions
     /// and the sink waits between runs which do not write an event.</param>
     /// <param name="drainTimeout">How long disposing the logger keeps sending queued events before it gives up. The default is
     /// 2 seconds. Zero drops whatever is still queued. Negative values, including <see cref="Timeout.InfiniteTimeSpan"/>,
-    /// are rejected.</param>
+    /// are rejected. Asynchronous disposal then waits up to one more second for the pipe to be released.</param>
     /// <returns>A <see cref="LoggerConfiguration"/> allowing configuration to continue.</returns>
     public static LoggerConfiguration NamedPipe(
         this LoggerSinkConfiguration sinkConfiguration,

@@ -138,11 +138,11 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         await DrainAsync().ConfigureAwait(false);
         CancelOffThread(SinkCancellation);
-        try {
-            await Worker.ConfigureAwait(false);
-        } catch {
-            //Ignored
-        }
+
+        //Gives the pump time to release the pipe, but a factory or session runner may ignore its token and never return
+        using var limit = new CancellationTokenSource();
+        await Task.WhenAny(Worker, DelayAsync(StopTimeout, limit.Token)).ConfigureAwait(false);
+        limit.Cancel();
 
         _isDisposed = true;
     }
@@ -333,6 +333,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     private TimeSpan _retryDelay = InitialRetryDelay;
     private static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(2);
     private readonly TimeSpan _drainTimeout;
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(1);
     //Neither this nor SinkCancellation is ever disposed: they have no timer or wait handle, and the pump or their callbacks
     //may still be using them after Dispose has returned
     private readonly CancellationTokenSource _disposing = new();

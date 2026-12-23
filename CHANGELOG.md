@@ -30,6 +30,7 @@
 * Fixed an event that the formatter cannot format blocking every event behind it. It is now dropped and reported through `OnWriteFailure` and `SelfLog`, and none of its partial text is written.
 * Fixed the sink stopping for good when the `PipeStreamFactory` threw an `OperationCanceledException`, such as for a connect timeout.
 * Fixed disposing the sink hanging while a write was stalled because the other end of the pipe was not reading.
+* Fixed disposing the sink hanging when a `PipeStreamFactory` or `PipeSessionRunner` ignored its cancellation token or blocked its thread. `DisposeAsync` waits at most one second after the drain time limit for the message pump to stop.
 * Fixed disposing the sink losing the events which were still queued.
 * The sink's queue no longer declares a single writer, because Serilog may call `Emit` from several threads at once.
 
