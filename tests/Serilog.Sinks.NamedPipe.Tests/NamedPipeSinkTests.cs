@@ -710,11 +710,7 @@ public class NamedPipeSinkTests
             return pipes.SinkEnd;
         };
         var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Debugging.SelfLog.Enable(message => {
-            if (message.Contains("pump error handler failed")) {
-                logged.TrySetResult();
-            }
-        });
+        CompleteWhenLogged(logged, "pump error handler failed");
         await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
         sink.OnMessagePumpError += (_, _) => throw new InvalidOperationException("The pump error handler failed");
         subscribed.SetResult();
@@ -742,6 +738,30 @@ public class NamedPipeSinkTests
         Assert.Equal("after", await pipes.ReadEventAsync());
         Assert.Equal(0, broken);
     }
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenAMessagePumpStoppedHandlerThrows_ShouldLogIt()
+    {
+        var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CompleteWhenLogged(logged, "stopped handler failed");
+        var sink = new NamedPipeSink(WaitForeverAsync, null, null, 100);
+        sink.OnMessagePumpStopped += _ => throw new InvalidOperationException("The stopped handler failed");
+
+        await sink.DisposeAsync();
+
+        await logged.Task.WaitAsync(TestCancellationToken);
+    }
+
+
+    //Keeps writing to the test's output, as the handler which the constructor sets does
+    private static void CompleteWhenLogged(TaskCompletionSource logged, string text)
+        => Debugging.SelfLog.Enable(message => {
+            TestContext.Current.TestOutputHelper?.WriteLine(message);
+            if (message.Contains(text)) {
+                logged.TrySetResult();
+            }
+        });
 
 
     [Theory(Timeout = GuardMilliseconds)]

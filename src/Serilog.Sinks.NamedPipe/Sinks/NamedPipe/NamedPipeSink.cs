@@ -226,7 +226,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
             Notify(() => OnMessagePumpError?.Invoke(this, ex));
 
         } finally {
-            OnMessagePumpStopped?.Invoke(this);
+            Notify(() => OnMessagePumpStopped?.Invoke(this));
         }
     }
 
