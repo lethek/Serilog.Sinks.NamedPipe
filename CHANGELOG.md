@@ -2,6 +2,21 @@
 
 ---
 
+## Unreleased
+
+### Features
+
+* Added `NamedPipeReaderOptions` to Serilog.Sinks.NamedPipe.Reader, with new `NamedPipeAsyncReader` constructor and static method overloads which accept it.
+* `NamedPipeReaderOptions.MaxLineLength` limits the decoded characters in a line or message. The default is 1,048,576, and it also applies when no options are given.
+* `NamedPipeReaderOptions.OnLineSkipped` is called for each skipped line or message, with the reason (`TooLong` or `NotLogEvent`). `NotLogEvent` includes the text and the parsing error.
+
+### Bug Fixes
+
+* The reader no longer holds a line or message of any length in memory. Longer ones than the limit are skipped.
+* `ReadAllLogEventsAsync` now skips a line which is not a log event instead of throwing and ending the enumeration.
+
+---
+
 ## 3.0.0
 
 ### Breaking Changes
