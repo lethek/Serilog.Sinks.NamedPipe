@@ -61,6 +61,72 @@ public class NamedPipeAsyncReader
 
 
     /// <summary>
+    /// Enumerates all lines/messages asynchronously from a single connected pipe, until it closes.
+    /// The caller keeps ownership of the pipe: it isn't disposed of here, and no other pipe is connected.
+    /// On Windows, the pipe must have been created with <see cref="PipeOptions.Asynchronous"/> for reads to be asynchronous and cancellable.
+    /// </summary>
+    /// <param name="pipe">A connected pipe to read from.</param>
+    /// <param name="encoding">Character encoding to use when reading from a named pipe. The default is UTF-8 without BOM.</param>
+    /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
+    /// <returns>An asynchronous enumerable that yields lines/messages read from the pipe.</returns>
+    public static IAsyncEnumerable<string> ReadAllLinesAsync(PipeStream pipe, Encoding? encoding = null, CancellationToken cancellationToken = default)
+        => ReadAllLinesAsync(pipe, encoding, new NamedPipeReaderOptions(), cancellationToken);
+
+
+    /// <summary>
+    /// Enumerates all lines/messages asynchronously from a single connected pipe, until it closes, skipping those which are too long.
+    /// The caller keeps ownership of the pipe: it isn't disposed of here, and no other pipe is connected.
+    /// On Windows, the pipe must have been created with <see cref="PipeOptions.Asynchronous"/> for reads to be asynchronous and cancellable.
+    /// </summary>
+    /// <param name="pipe">A connected pipe to read from.</param>
+    /// <param name="encoding">Character encoding to use when reading from a named pipe, or <see langword="null"/> for UTF-8 without BOM.</param>
+    /// <param name="options">The line length limit, and the callback for skipped lines.</param>
+    /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
+    /// <returns>An asynchronous enumerable that yields lines/messages read from the pipe.</returns>
+    public static IAsyncEnumerable<string> ReadAllLinesAsync(PipeStream pipe, Encoding? encoding, NamedPipeReaderOptions options, CancellationToken cancellationToken = default)
+    {
+        if (pipe == null) {
+            throw new ArgumentNullException(nameof(pipe));
+        }
+        return new NamedPipeAsyncReader(encoding, options).ReadPipeAsync(pipe, cancellationToken);
+    }
+
+
+    /// <summary>
+    /// Enumerates all log events asynchronously from a single connected pipe, until it closes. When deserializing, this method assumes that each log
+    /// event was formatted using the CompactJsonFormatter (which is the default formatter used by NamedPipeSink).
+    /// The caller keeps ownership of the pipe: it isn't disposed of here, and no other pipe is connected.
+    /// On Windows, the pipe must have been created with <see cref="PipeOptions.Asynchronous"/> for reads to be asynchronous and cancellable.
+    /// </summary>
+    /// <param name="pipe">A connected pipe to read from.</param>
+    /// <param name="encoding">Character encoding to use when reading from a named pipe. The default is UTF-8 without BOM.</param>
+    /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
+    /// <returns>An asynchronous enumerable that yields Serilog <see cref="LogEvent"/> instances.</returns>
+    public static IAsyncEnumerable<LogEvent> ReadAllLogEventsAsync(PipeStream pipe, Encoding? encoding = null, CancellationToken cancellationToken = default)
+        => ReadAllLogEventsAsync(pipe, encoding, new NamedPipeReaderOptions(), cancellationToken);
+
+
+    /// <summary>
+    /// Enumerates all log events asynchronously from a single connected pipe, until it closes, skipping lines/messages which are too long or are not
+    /// log events. The caller keeps ownership of the pipe: it isn't disposed of here, and no other pipe is connected.
+    /// On Windows, the pipe must have been created with <see cref="PipeOptions.Asynchronous"/> for reads to be asynchronous and cancellable.
+    /// </summary>
+    /// <param name="pipe">A connected pipe to read from.</param>
+    /// <param name="encoding">Character encoding to use when reading from a named pipe, or <see langword="null"/> for UTF-8 without BOM.</param>
+    /// <param name="options">The line length limit, and the callback for skipped lines.</param>
+    /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
+    /// <returns>An asynchronous enumerable that yields Serilog <see cref="LogEvent"/> instances.</returns>
+    public static IAsyncEnumerable<LogEvent> ReadAllLogEventsAsync(PipeStream pipe, Encoding? encoding, NamedPipeReaderOptions options, CancellationToken cancellationToken = default)
+    {
+        if (pipe == null) {
+            throw new ArgumentNullException(nameof(pipe));
+        }
+        var reader = new NamedPipeAsyncReader(encoding, options);
+        return reader.ParseLogEventsAsync(reader.ReadPipeAsync(pipe, cancellationToken), cancellationToken);
+    }
+
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="NamedPipeAsyncReader"/> class.
     /// </summary>
     /// <param name="pipeStreamFactory">A factory method for creating a <see cref="PipeStream"/> and opening its connection.</param>
@@ -76,8 +142,13 @@ public class NamedPipeAsyncReader
     /// <param name="encoding">Character encoding to use when reading from a named pipe, or <see langword="null"/> for UTF-8 without BOM.</param>
     /// <param name="options">The line length limit, and the callback for skipped lines.</param>
     public NamedPipeAsyncReader(PipeStreamFactory pipeStreamFactory, Encoding? encoding, NamedPipeReaderOptions options)
+        : this(encoding, options)
+        => _pipeStreamFactory = pipeStreamFactory ?? throw new ArgumentNullException(nameof(pipeStreamFactory));
+
+
+    //For reading a connected pipe, which needs no factory
+    private NamedPipeAsyncReader(Encoding? encoding, NamedPipeReaderOptions options)
     {
-        _pipeStreamFactory = pipeStreamFactory ?? throw new ArgumentNullException(nameof(pipeStreamFactory));
         _encoding = encoding ?? DefaultEncoding;
         if (options == null) {
             throw new ArgumentNullException(nameof(options));
@@ -94,9 +165,14 @@ public class NamedPipeAsyncReader
     /// </summary>
     /// <param name="cancellationToken">The cancellation token that can be used to cancel the operation.</param>
     /// <returns>An asynchronous enumerable that yields Serilog <see cref="LogEvent" /> instances deserialized from a named pipe.</returns>
-    public async IAsyncEnumerable<LogEvent> ReadAllLogEventsAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<LogEvent> ReadAllLogEventsAsync(CancellationToken cancellationToken = default)
+        => ParseLogEventsAsync(ReadAllLinesAsync(cancellationToken), cancellationToken);
+
+
+    //Reports and skips the lines/messages which aren't log events
+    private async IAsyncEnumerable<LogEvent> ParseLogEventsAsync(IAsyncEnumerable<string> lines, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var msg in ReadAllLinesAsync(cancellationToken).ConfigureAwait(false)) {
+        await foreach (var msg in lines.WithCancellation(cancellationToken).ConfigureAwait(false)) {
             LogEvent logEvent;
             try {
                 logEvent = LogEventReader.ReadFromString(msg);
@@ -127,22 +203,31 @@ public class NamedPipeAsyncReader
     {
         while (!cancellationToken.IsCancellationRequested) {
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-            var pipe = await _pipeStreamFactory(cancellationToken).ConfigureAwait(false);
+            var pipe = await _pipeStreamFactory!(cancellationToken).ConfigureAwait(false);
             await using var pipeDisposable = pipe.ConfigureAwait(false);
 #else
-            using var pipe = await _pipeStreamFactory(cancellationToken).ConfigureAwait(false);
+            using var pipe = await _pipeStreamFactory!(cancellationToken).ConfigureAwait(false);
 #endif
 
-            var lines = pipe.ReadMode == PipeTransmissionMode.Message
-                ? ReadMessagesAsync(pipe, cancellationToken)
-                : ReadLinesAsync(pipe, cancellationToken);
+            await foreach (var line in ReadPipeAsync(pipe, cancellationToken).ConfigureAwait(false)) {
+                yield return line;
+            }
+        }
+    }
 
-            await foreach (var line in lines.ConfigureAwait(false)) {
-                if (line != null) {
-                    yield return line;
-                } else {
-                    _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.TooLong));
-                }
+
+    //Reads one pipe until it closes, reporting the lines/messages which are too long
+    private async IAsyncEnumerable<string> ReadPipeAsync(PipeStream pipe, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var lines = pipe.ReadMode == PipeTransmissionMode.Message
+            ? ReadMessagesAsync(pipe, cancellationToken)
+            : ReadLinesAsync(pipe, cancellationToken);
+
+        await foreach (var line in lines.ConfigureAwait(false)) {
+            if (line != null) {
+                yield return line;
+            } else {
+                _onLineSkipped?.Invoke(new SkippedLine(SkippedLineReason.TooLong));
             }
         }
     }
@@ -220,7 +305,7 @@ public class NamedPipeAsyncReader
     }
 
 
-    private readonly PipeStreamFactory _pipeStreamFactory;
+    private readonly PipeStreamFactory? _pipeStreamFactory;
     private readonly Encoding _encoding;
     private readonly int _maxLineLength;
     private readonly Action<SkippedLine>? _onLineSkipped;
