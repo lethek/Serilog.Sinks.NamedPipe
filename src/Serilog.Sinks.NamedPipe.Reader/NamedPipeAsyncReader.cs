@@ -255,7 +255,7 @@ public class NamedPipeAsyncReader
                 position = chars[0] == '\uFEFF' ? 1 : 0;
             }
 
-            while (splitter.TryReadLine(chars, count, ref position, out var line)) {
+            while (splitter.TryReadLine(chars.AsSpan(0, count), ref position, out var line)) {
                 yield return line;
                 cancellationToken.ThrowIfCancellationRequested();
             }

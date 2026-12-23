@@ -10,17 +10,16 @@ internal sealed class LineSplitter(int maxLineLength)
     /// <summary>
     /// Consumes characters from <paramref name="position"/> until a line ends or goes over the limit.
     /// </summary>
-    /// <param name="chars">The buffer of decoded characters.</param>
-    /// <param name="count">The number of characters in the buffer.</param>
+    /// <param name="chars">The decoded characters.</param>
     /// <param name="position">The next character to consume.</param>
     /// <param name="line">The line, or <see langword="null"/> for one which is too long. That is returned as soon as it passes
     /// the limit, and the rest of it is discarded.</param>
-    /// <returns><see langword="false"/> once the buffer is used up.</returns>
-    public bool TryReadLine(char[] chars, int count, ref int position, out string? line)
+    /// <returns><see langword="false"/> once the characters are used up.</returns>
+    public bool TryReadLine(ReadOnlySpan<char> chars, ref int position, out string? line)
     {
         line = null;
 
-        while (position < count) {
+        while (position < chars.Length) {
             if (_afterCarriageReturn) {
                 _afterCarriageReturn = false;
                 if (chars[position] == '\n') {
@@ -30,9 +29,9 @@ internal sealed class LineSplitter(int maxLineLength)
             }
 
             var start = position;
-            var end = chars.AsSpan(start, count - start).IndexOfAny('\r', '\n');
+            var end = chars.Slice(start).IndexOfAny('\r', '\n');
             var ended = end >= 0;
-            var length = ended ? end : count - start;
+            var length = ended ? end : chars.Length - start;
 
             position += length;
             if (ended) {
@@ -46,7 +45,11 @@ internal sealed class LineSplitter(int maxLineLength)
                 _discarding = !ended;
                 return true;
             } else {
-                _line.Append(chars, start, length);
+#if NETSTANDARD2_0
+                _line.Append(chars.Slice(start, length).ToArray());
+#else
+                _line.Append(chars.Slice(start, length));
+#endif
                 if (ended) {
                     line = TakeLine();
                     return true;
