@@ -144,13 +144,20 @@ public class NamedPipeSinkTests
     [Fact]
     public async Task NamedPipeServer_WhenNamedPipeIsBroken_ShouldReconnect()
     {
-        using var pipeBrokenSemaphore = new SemaphoreSlim(0, 1);
+        using var listeningSemaphore = new SemaphoreSlim(0);
 
-        //Setup the sink
+        //Setup the sink, signalling each time it has a new server pipe waiting for a client
         var pipeName = GeneratePipeName();
-        var pipeFactory = NamedPipeFactories.DefaultServerFactory(pipeName);
+        var pipeFactory = NamedPipeFactories.CreateFactory(
+            () => new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous),
+            (server, cancellationToken) => {
+                var connection = server.WaitForConnectionAsync(cancellationToken);
+                listeningSemaphore.Release();
+                return connection;
+            }
+        );
         await using var sink = new NamedPipeSink(pipeFactory, null, null, 100);
-        sink.OnPipeBroken += (sender, args) => { pipeBrokenSemaphore.Release(); };
+        Assert.True(await listeningSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken));
 
         //Create an initial connection to read from the pipe, then break the pipe by allowing the connection to be disposed
         await using (var receiver = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous)) {
@@ -166,8 +173,8 @@ public class NamedPipeSinkTests
         //Logging while the pipe is broken allows the sink to detect and start reconnecting
         sink.Emit(CreateEvent("Detect broken pipe"));
 
-        //Wait for the broken pipe to be detected before proceeding with trying to re-establish the connection
-        await pipeBrokenSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken);
+        //The sink disposes the broken pipe before making the next one, so connecting any earlier could reach the broken one
+        Assert.True(await listeningSemaphore.WaitAsync(DefaultTimeout, TestCancellationToken));
 
 
         //Create a second connection to read from the pipe
