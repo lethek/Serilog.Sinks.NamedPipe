@@ -670,6 +670,100 @@ public class NamedPipeSinkTests
     #endregion
 
 
+    #region Event handlers
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenAWriteSuccessHandlerThrows_ShouldKeepThePipeAndReportNoFailure()
+    {
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var failures = 0;
+        var broken = 0;
+        //No drain time limit, so that a failed assertion does not leave disposal waiting
+        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100, drainTimeout: TimeSpan.Zero);
+        sink.OnWriteSuccess += (_, _) => throw new InvalidOperationException("Handler failed");
+        sink.OnWriteFailure += (_, _, _) => failures++;
+        sink.OnPipeBroken += (_, _) => broken++;
+
+        sink.Emit(CreateEvent("first"));
+        sink.Emit(CreateEvent("second"));
+
+        Assert.Equal("first", await pipes.ReadEventAsync());
+        Assert.Equal("second", await pipes.ReadEventAsync());
+        Assert.Equal(0, failures);
+        Assert.Equal(0, broken);
+    }
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenAMessagePumpErrorHandlerThrows_ShouldLogItAndKeepSending()
+    {
+        var clock = new ControlledTimeProvider();
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var calls = 0;
+        PipeStreamFactory factory = _ => ++calls == 1
+            ? throw new IOException("No pipe")
+            : new ValueTask<PipeStream>(pipes.SinkEnd);
+        var logged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Debugging.SelfLog.Enable(message => {
+            if (message.Contains("pump error handler failed")) {
+                logged.TrySetResult();
+            }
+        });
+        await using var sink = new NamedPipeSink(factory, null, null, 100, timeProvider: clock, drainTimeout: TimeSpan.Zero);
+        sink.OnMessagePumpError += (_, _) => throw new InvalidOperationException("The pump error handler failed");
+
+        sink.Emit(CreateEvent("delivered"));
+        await logged.Task.WaitAsync(TestCancellationToken);
+        (await clock.NextWaitAsync()).Complete();
+
+        Assert.Equal("delivered", await pipes.ReadEventAsync());
+    }
+
+
+    [Fact(Timeout = GuardMilliseconds)]
+    public async Task WhenAWriteFailureHandlerThrows_ShouldKeepThePipe()
+    {
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var broken = 0;
+        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, new FlushingFormatter(), 100, drainTimeout: TimeSpan.Zero);
+        sink.OnWriteFailure += (_, _, _) => throw new InvalidOperationException("Handler failed");
+        sink.OnPipeBroken += (_, _) => broken++;
+
+        sink.Emit(CreateEvent("unformattable"));
+        sink.Emit(CreateEvent("after"));
+
+        Assert.Equal("after", await pipes.ReadEventAsync());
+        Assert.Equal(0, broken);
+    }
+
+
+    [Theory(Timeout = GuardMilliseconds)]
+    [InlineData(nameof(NamedPipeSink.OnPipeBroken))]
+    [InlineData(nameof(NamedPipeSink.OnPipeDisconnected))]
+    public async Task WhenAPipeHandlerThrowsAfterAWrite_ShouldStillEndTheSessionNormally(string handler)
+    {
+        using var pipes = await ConnectedPipes.CreateAsync();
+        var outcome = new TaskCompletionSource<Exception?>();
+        //No drain time limit, because the last event stays queued
+        await using var sink = new NamedPipeSink(_ => new ValueTask<PipeStream>(pipes.SinkEnd), null, null, 100, Recording(outcome), drainTimeout: TimeSpan.Zero);
+        NamedPipeSinkEventHandler<PipeStream> throwing = (_, _) => throw new InvalidOperationException("Handler failed");
+        if (handler == nameof(NamedPipeSink.OnPipeBroken)) {
+            sink.OnPipeBroken += throwing;
+        } else {
+            sink.OnPipeDisconnected += throwing;
+        }
+
+        sink.Emit(CreateEvent("delivered"));
+        Assert.Equal("delivered", await pipes.ReadEventAsync());
+        pipes.Peer.Dispose();
+        sink.Emit(CreateEvent("lost connection"));
+
+        Assert.Null(await outcome.Task.WaitAsync(TestCancellationToken));
+    }
+
+    #endregion
+
+
     #region Disposing
 
     [Fact]

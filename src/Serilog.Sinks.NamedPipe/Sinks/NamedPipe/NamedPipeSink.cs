@@ -58,7 +58,10 @@ public class NamedPipeSink : ILogEventSink, IDisposable
     /// <summary>Occurs when an error is thrown while running the message pump.</summary>
     public event NamedPipeSinkErrorEventHandler? OnMessagePumpError;
 
-    /// <summary>Occurs when the <see cref="PipeStream"/> is connected.</summary>
+    /// <summary>
+    /// Occurs when the <see cref="PipeStream"/> is connected. A handler may throw to refuse the connection, and nothing is
+    /// then written to it.
+    /// </summary>
     public event NamedPipeSinkEventHandler<PipeStream>? OnPipeConnected;
 
     /// <summary>Occurs when the <see cref="PipeStream"/> is unexpectedly broken, e.g. because the other end of the pipe was closed.</summary>
@@ -209,7 +212,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
                 } catch (Exception ex) when (!SinkCancellation.Token.IsCancellationRequested) {
                     SelfLog.WriteLine($"Error in message-pump (pump may retry and continue): {ex}");
-                    OnMessagePumpError?.Invoke(this, ex);
+                    Notify(() => OnMessagePumpError?.Invoke(this, ex));
                 }
 
                 if (_eventsWritten == writtenBefore) {
@@ -220,7 +223,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
 
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             SelfLog.WriteLine($"Fatal error in message-pump (pump will terminate): {ex}");
-            OnMessagePumpError?.Invoke(this, ex);
+            Notify(() => OnMessagePumpError?.Invoke(this, ex));
 
         } finally {
             OnMessagePumpStopped?.Invoke(this);
@@ -300,7 +303,7 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                         buffer.Clear();
                         LogChannel.Reader.TryRead(out _);
                         SelfLog.WriteLine($"Failed to format or encode a log event, which has been dropped: {ex}");
-                        OnWriteFailure?.Invoke(this, logEvent, ex);
+                        Notify(() => OnWriteFailure?.Invoke(this, logEvent, ex));
                         continue;
                     }
 
@@ -317,29 +320,40 @@ public class NamedPipeSink : ILogEventSink, IDisposable
                         _retryDelay = InitialRetryDelay;
 
                         //Notify listeners that the write was successful
-                        OnWriteSuccess?.Invoke(this, logEvent);
+                        Notify(() => OnWriteSuccess?.Invoke(this, logEvent));
 
                     } catch (Exception ex) {
                         SelfLog.WriteLine($"Write failure: {ex}");
-                        OnWriteFailure?.Invoke(this, logEvent, ex);
+                        Notify(() => OnWriteFailure?.Invoke(this, logEvent, ex));
                         throw;
                     }
                 }
             }
 
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            OnPipeBroken?.Invoke(this, pipe);
+            Notify(() => OnPipeBroken?.Invoke(this, pipe));
             if (_eventsWritten == writtenBefore) {
                 throw;
             }
             return;
 
         } finally {
-            OnPipeDisconnected?.Invoke(this, pipe);
+            Notify(() => OnPipeDisconnected?.Invoke(this, pipe));
         }
 
         if (_eventsWritten == writtenBefore && !LogChannel.Reader.Completion.IsCompleted) {
             throw new IOException("The pipe closed before any event was written to it.");
+        }
+    }
+
+
+    //For events which only report what has happened. A handler's exception must not change what the pump does next.
+    private static void Notify(Action raise)
+    {
+        try {
+            raise();
+        } catch (Exception ex) {
+            SelfLog.WriteLine($"An event handler of the sink threw: {ex}");
         }
     }
 
